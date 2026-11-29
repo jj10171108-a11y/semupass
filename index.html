@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>세무패스 — 기장 대신, 결산 한 번</title>
+<meta name="description" content="개인사업자·1인 법인의 통장과 카드 내역을 브라우저에서만 정리해, 세무사에게 바로 넘기는 결산 패키지로 만듭니다.">
+<meta name="color-scheme" content="light">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-mode="corporate">
+
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#top" aria-label="세무패스 홈">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <span class="brand-name">세무패스</span>
+      <span class="brand-sub">TAXPASS</span>
+    </a>
+    <div class="top-actions">
+      <span class="privacy" title="모든 계산은 이 브라우저 안에서만 이루어집니다">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 7V5a4 4 0 1 1 8 0v2M3 7h10v7H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        서버 전송 없음
+      </span>
+      <button id="resetBtn" class="btn ghost sm" type="button">이번 달 비우기</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ── HERO ───────────────────────────────────────────── -->
+  <section class="hero wrap" id="top">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="eb-line" aria-hidden="true"></span>기장 없이, 1년에 한 번 결산</p>
+      <h1 id="heroLine">대표 계좌 이체와 차량·접대비를 바로잡습니다.</h1>
+      <p class="lede" id="modeNote">1년 치를 복식부기 분개장으로 정리해 결산조정만 남깁니다.</p>
+
+      <div class="mode-switch" role="group" aria-label="사업자 유형 선택">
+        <button class="mode-btn" type="button" data-mode="personal" aria-pressed="false">
+          <span class="mb-top">개인사업자</span>
+          <span class="mb-sub">기장 10만 · 종소세 조정</span>
+        </button>
+        <button class="mode-btn" type="button" data-mode="corporate" aria-pressed="true">
+          <span class="mb-top">법인사업자</span>
+          <span class="mb-sub">기장 15만 · 법인세 결산</span>
+        </button>
+      </div>
+      <p class="who">대상 · <b id="heroWho">1인 법인 · 소규모 법인</b></p>
+    </div>
+
+    <aside class="hero-side" aria-label="진행 순서">
+      <div class="steps-card">
+        <p class="steps-kicker">이렇게 끝납니다</p>
+        <ol class="steps">
+          <li><span class="st-no">01</span><div><b>통장·카드 내역 올리기</b><em>CSV 붙여넣기 또는 가상 샘플</em></div></li>
+          <li><span class="st-no">02</span><div><b>애매한 것만 골라 답하기</b><em>회계 용어 없이 사장님 말로</em></div></li>
+          <li><span class="st-no">03</span><div><b>세무사에게 그대로 전달</b><em>분개장 + 체크리스트 한 번에</em></div></li>
+        </ol>
+        <div class="steps-foot">
+          <span class="lock" aria-hidden="true">✓</span>
+          <p>통장·카드 내역은 <b>이 브라우저 밖으로 나가지 않습니다.</b> 서버도, 계정도 필요 없습니다.</p>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ── 요약 스트립 ────────────────────────────────────── -->
+  <section class="summary wrap" aria-label="현재 상태 요약">
+    <div class="sum-item">
+      <span>연간 절감</span>
+      <b id="sumSaving">164만원</b>
+      <em id="sumSavingNote">법인 기준 · 월 15만</em>
+    </div>
+    <div class="sum-item">
+      <span>불러온 거래</span>
+      <b id="sumRows">0건</b>
+      <em id="sumRowsNote">샘플로 먼저 확인</em>
+    </div>
+    <div class="sum-item">
+      <span>확인 필요</span>
+      <b id="sumNeed">0건</b>
+      <em>사장님 답변</em>
+    </div>
+    <div class="sum-item">
+      <span>전달 준비도</span>
+      <b id="sumReady">0%</b>
+      <em>세무사 전달</em>
+    </div>
+  </section>
+
+  <!-- ── 01 절감 계산 ───────────────────────────────────── -->
+  <section class="sec wrap" id="sim">
+    <div class="sec-head">
+      <span class="sec-no">01</span>
+      <div class="sec-tt">
+        <h2 id="simTitle">법인사업자 기장료, 연 1회로 바꾸면?</h2>
+        <p>매달 내는 기장료와 연말 결산 수수료를 넣어 보세요. <b id="simBadge" class="badge-soft">법인</b></p>
+      </div>
+      <p class="sec-state" id="simState">샘플로 먼저 확인해 보세요</p>
+    </div>
+
+    <div class="sim-grid">
+      <div class="card sim-form">
+        <div class="sim-fields" id="simFields"><!-- JS --></div>
+        <p class="hint" id="simHint"></p>
+        <div class="sim-free">
+          <span class="free-tag">세무패스 비용</span>
+          <b>0원</b>
+          <em>정리·내보내기 무료 · 신고대리는 별도</em>
+        </div>
+      </div>
+
+      <div class="sim-result">
+        <div class="sr-top">
+          <span class="sr-label">연간 절감</span>
+          <span class="sr-krw"><b id="simSaving">164만원</b><i id="simSavingPct">63%</i></span>
+        </div>
+
+        <div class="bars">
+          <div class="bar-row">
+            <div class="bar-meta"><span id="simCurLabel">지금 (매달 기장)</span><b id="simCurrent">260만원</b></div>
+            <div class="bar-track"><i id="barCur" class="bar-cur"></i></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span id="simAltLabel">세무패스 (결산만)</span><b id="simAlt">96만원</b></div>
+            <div class="bar-track"><i id="barAlt" class="bar-alt"></i></div>
+          </div>
+        </div>
+
+        <div class="sr-break">
+          <div class="sr-col">
+            <p class="sr-cap">지금</p>
+            <ul id="simLines"></ul>
+          </div>
+          <div class="sr-col">
+            <p class="sr-cap">세무패스</p>
+            <ul id="simAltLines"></ul>
+          </div>
+        </div>
+
+        <p class="sr-note" id="simRange"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 02 자료 ────────────────────────────────────────── -->
+  <section class="sec wrap" id="ledger">
+    <div class="sec-head">
+      <span class="sec-no">02</span>
+      <div class="sec-tt">
+        <h2>통장·카드 내역 올리기</h2>
+        <p>샘플로 먼저 해보고, 실제 내역은 파일이나 복사·붙여넣기로 넣으세요.</p>
+      </div>
+    </div>
+
+    <div class="card ledger-card">
+      <div class="loaders">
+        <div class="loader-group">
+          <p class="loader-cap">샘플 불러오기</p>
+          <div class="loader-btns">
+            <button class="btn sample" type="button" data-sample="personal">
+              <span class="sb-tag">개인</span>가상 개인사업자 1개월 샘플
+            </button>
+            <button class="btn sample" type="button" data-sample="corporate">
+              <span class="sb-tag">법인</span>가상 1인 법인 1개월 샘플
+            </button>
+          </div>
+          <p class="loader-note">샘플은 모두 가상 데이터입니다. 불러오면 해당 모드로 전환됩니다.</p>
+        </div>
+
+        <div class="loader-group upload">
+          <p class="loader-cap">내 자료 넣기</p>
+          <div class="upload-row">
+            <label class="btn solid filebtn">
+              <input type="file" id="fileInput" accept=".csv,.tsv,.txt,text/csv,text/plain">
+              <span>파일 올리기</span>
+              <em>CSV · TSV · TXT</em>
+            </label>
+            <label class="sel">
+              <span>자료 종류</span>
+              <select id="channelSel">
+                <option>계좌</option>
+                <option>카드</option>
+              </select>
+            </label>
+            <button class="btn ghost" type="button" id="pasteToggle" aria-expanded="false" aria-controls="pasteBox">붙여넣기</button>
+          </div>
+          <div class="paste" id="pasteBox" hidden>
+            <textarea id="pasteArea" rows="5" spellcheck="false"
+              placeholder="엑셀에서 복사한 통장·카드 내역을 그대로 붙여넣으세요.&#10;거래일시&#9;적요&#9;출금액&#9;입금액&#9;잔액&#10;2026-11-05 14:20&#9;박정우 계좌이체&#9;2,000,000&#9;0&#9;4,120,000"></textarea>
+            <div class="paste-foot">
+              <p>첫 줄에 열 이름이 있어야 합니다. (거래일시 · 적요 · 출금액 · 입금액)</p>
+              <button class="btn dark sm" type="button" id="pasteBtn">내역 추가</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ledger-top">
+        <p class="ledger-meta" id="ledgerMeta"></p>
+        <div class="filters" id="ledgerFilters" role="group" aria-label="거래 필터"></div>
+      </div>
+      <div class="ledger-body" id="ledgerBody"></div>
+    </div>
+  </section>
+
+  <!-- ── 03 확인 ────────────────────────────────────────── -->
+  <section class="sec wrap" id="queue">
+    <div class="sec-head">
+      <span class="sec-no">03</span>
+      <div class="sec-tt">
+        <h2>사장님 확인이 필요한 것만</h2>
+        <p id="qHelp">자료를 불러오면 확인할 항목만 골라서 보여드립니다.</p>
+      </div>
+      <span class="qcount" id="qCount">대기</span>
+    </div>
+
+    <div class="qbar-wrap">
+      <div class="qbar-top">
+        <b>정리 진행</b>
+        <span id="qReady">0/0</span>
+      </div>
+      <div class="qbar"><i id="qBar"></i></div>
+    </div>
+
+    <div class="queue-list" id="queueList"></div>
+  </section>
+
+  <!-- ── 04 전달 ────────────────────────────────────────── -->
+  <section class="sec wrap" id="export">
+    <div class="sec-head">
+      <span class="sec-no">04</span>
+      <div class="sec-tt">
+        <h2>세무사에게 전달</h2>
+        <p id="expDesc">복식부기 분개장과 결산 체크리스트를 세무사에게 그대로 전달하세요.</p>
+      </div>
+    </div>
+
+    <div class="card export-card">
+      <div class="exp-head">
+        <div class="ring" id="expRing" style="--p:0">
+          <div class="ring-in"><b id="expPercent">0%</b><span>정리 완료</span></div>
+        </div>
+        <div class="exp-copy">
+          <p class="exp-kicker">세무사 전달 준비도</p>
+          <h3 id="expTitle">결산조정 의뢰 패키지</h3>
+          <p id="expReady">자료를 불러오면 준비도가 계산됩니다</p>
+          <p class="exp-warn" id="expWarn" hidden>
+            확인하지 않은 건은 <b>‘미확인’</b>으로 표시해 내보냅니다. 숨기지 않습니다.
+          </p>
+        </div>
+      </div>
+
+      <div class="files" id="expFiles"></div>
+
+      <div class="exp-foot">
+        <ul class="check-list" id="expCheck"></ul>
+        <p class="exp-note" id="expNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot wrap">
+    <div class="foot-brand">
+      <span class="brand-mark sm" aria-hidden="true"><i></i></span>
+      <b>세무패스</b>
+      <span>기장 대신, 결산 한 번.</span>
+    </div>
+    <p class="foot-note">
+      이 화면의 계산은 모두 브라우저 안에서만 이루어지며, 어떤 거래 내역도 서버로 전송되지 않습니다.
+      세무 신고의 최종 판단과 책임은 세무사(또는 신고자)에게 있습니다. 샘플 데이터는 가상입니다.
+    </p>
+  </footer>
+</main>
+
+<!-- 모바일 진행 독 -->
+<div class="dock" id="dock" hidden>
+  <div class="dock-bar"><i id="dockBar"></i></div>
+  <div class="dock-in">
+    <span class="dock-text"><b id="dockPct">0%</b> <span id="dockText">확인 0건 남음</span></span>
+    <button class="btn dark sm" id="dockGo" type="button">이어서 하기</button>
+  </div>
+</div>
+
+<!-- 리포트 미리보기 -->
+<div class="report-overlay" id="reportOverlay" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="리포트 미리보기">
+  <div class="report-bar">
+    <span class="rb-title">리포트 미리보기 <em>인쇄하거나 HTML로 저장하세요</em></span>
+    <div class="rb-actions">
+      <button class="btn ghost sm" id="reportPrint" type="button">인쇄</button>
+      <button class="btn dark sm" id="reportSave" type="button">HTML 저장</button>
+      <button class="btn ghost sm" id="reportClose" type="button">닫기</button>
+    </div>
+  </div>
+  <div class="report-scroll"><div class="report-sheet" id="reportSheet"></div></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
