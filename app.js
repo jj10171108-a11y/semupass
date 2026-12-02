@@ -5,6 +5,9 @@
 'use strict';
 
 const STORE_KEY = 'taxpass.v2';
+const APP_VERSION = '1.0.0';
+const BACKUP_KIND = 'taxpass.workbackup';
+const BACKUP_SCHEMA = 1;
 
 const state = {
   mode: 'corporate',
@@ -208,7 +211,7 @@ function updateSim() {
 
   // 배지: 확인이 끝난 뒤에는 실제 '정리 완료' 상태를 강조
   const p = progressOf(m);
-  $('#simState').textContent = p.total ? `이번 달 거래 ${p.total}건 기준` : '샘플로 먼저 확인해 보세요';
+  $('#simState').textContent = p.total ? `불러온 거래 ${p.total}건 기준` : '예시 자료로 먼저 확인해 보세요';
 }
 
 /* ── 렌더: 자료(대장) ─────────────────────────────────────── */
@@ -238,7 +241,7 @@ function renderLedger() {
   if (!book.loaded) {
     $('#ledgerBody').innerHTML = `
       <div class="empty">
-        <p class="empty-title">가상 샘플로 1분 만에 확인해 보세요</p>
+        <p class="empty-title">예시 자료로 1분 만에 둘러보세요</p>
         <p class="empty-sub">실제 정산 자료는 아래에서 올리면 됩니다. 어떤 파일도 이 브라우저를 떠나지 않습니다.</p>
       </div>`;
     return;
@@ -392,14 +395,17 @@ function renderExport() {
   const disabled = !book.loaded;
   const bizLoaded = !!state.biz[m].loaded;
   const monthly = { key: 'monthly', title: '월별 매입·매출 요약 CSV', sub: '부가세 차액 · 카테고리 비중', icon: 'csv', needsBiz: true };
+  const xlsxRep = { key: 'xlsx', title: '대표님 보고용 정산 엑셀', sub: '요약·월별·카테고리·상세 4시트 (.xlsx)', icon: 'doc', primary: true };
   const files = isCorp
     ? [
+        xlsxRep,
         { key: 'journal', title: '분개장 CSV', sub: '더존·세무사랑 호환 · UTF-8 BOM', icon: 'csv', primary: true },
         { key: 'mapping', title: '계정과목 매핑표', sub: '코드·과목명·유형 대조표', icon: 'csv' },
         monthly,
         { key: 'report', title: '결산조정 의뢰 리포트', sub: '가지급금·불공제·미확인 체크', icon: 'doc', primary: true }
       ]
     : [
+        xlsxRep,
         { key: 'book', title: '간편장부 요약 CSV', sub: '국세청 간편장부 열 구성 · 수입/경비', icon: 'csv', primary: true },
         { key: 'excluded', title: '가사경비 제외 내역', sub: '생활비로 뺀 항목과 합계', icon: 'csv' },
         monthly,
@@ -416,7 +422,7 @@ function renderExport() {
         ${f.key === 'report'
           ? `<button class="btn ghost sm" data-preview ${off ? 'disabled' : ''}>미리보기</button>
              <button class="btn dark sm" data-download="report" ${off ? 'disabled' : ''}>HTML 저장</button>`
-          : `<button class="btn ${f.primary ? 'dark' : 'ghost'} sm" data-download="${f.key}" ${off ? 'disabled' : ''}>내려받기</button>`}
+          : `<button class="btn ${f.primary ? 'dark' : 'ghost'} sm" data-download="${f.key}" ${off ? 'disabled' : ''}>${f.key === 'xlsx' ? '엑셀 내려받기' : '내려받기'}</button>`}
       </span>
     </div>`;
   }).join('');
@@ -1495,6 +1501,169 @@ function buildExcludedCsv() {
   return '\ufeff' + csvText(rows);
 }
 
+/* ══════════════════════════════════════════════════════════
+ * 대표님 보고용 정산 엑셀 (.xlsx) — 4시트
+ *   1 요약 보고 · 2 월별 매입·매출 · 3 카테고리·계정별 집계 · 4 상세 내역
+ *   SheetJS는 vendor/에 함께 들어 있는 로컬 사본만 씁니다(외부 요청 없음).
+ * ══════════════════════════════════════════════════════════ */
+function xlsxSheet(aoa, widths) {
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  if (widths) ws['!cols'] = widths.map(w => ({ wch: w }));
+  return ws;
+}
+
+function statusLabel(it) {
+  return it.status === 'auto' ? '자동 분류' : it.status === 'done' ? '확인 완료' : '확인 필요(999)';
+}
+
+function buildReportWorkbook(mode) {
+  if (typeof XLSX === 'undefined' || !XLSX.utils) return null;
+  const isCorp = mode === 'corporate';
+  const book = state.data[mode];
+  const bizBook = state.biz[mode];
+  const items = modeItems(mode);
+  const p = progressOf(mode);
+  const meta = book.meta || {};
+  const tAll = bizBook.loaded ? bizTotals(mode, 'all') : null;
+  const inSum = items.reduce((a, it) => a + (it.row.in || 0), 0);
+  const outSum = items.reduce((a, it) => a + (it.row.out || 0), 0);
+  const excludedSum = items.reduce((a, it) => a + (it.resolved && it.resolved.bucket === 'excluded' ? it.total : 0), 0);
+  const bizPeriod = bizMonths(mode);
+  const bizRange = bizPeriod.length ? `${bizPeriod[0]} ~ ${bizPeriod[bizPeriod.length - 1]}` : '';
+
+  /* ── 시트 1: 요약 보고 ──────────────────────────────── */
+  const s1 = [
+    ['세무패스 정산 보고서'],
+    [],
+    ['사업자 구분', isCorp ? '법인사업자' : '개인사업자'],
+    ['상호', meta.company || (isCorp ? '내 법인' : '내 사업')],
+    ['통장·카드 기간', periodLabel(meta.period || '') || '—'],
+    ['매입·매출 기간', bizRange ? periodLabel(bizRange) : '—'],
+    ['자료', meta.label || '—'],
+    ['작성일', today()],
+    [],
+    ['[매출·매입 — 홈택스·사업용 카드·현금영수증]'],
+    ['항목', '금액(원)', '건수'],
+    ['매출 공급가액', tAll ? tAll.salesSupply : 0, tAll ? tAll.salesCount : 0],
+    ['매출 세액', tAll ? tAll.salesVat : 0, ''],
+    ['매입 공급가액', tAll ? tAll.purchaseSupply : 0, tAll ? tAll.purchaseCount : 0],
+    ['매입 세액', tAll ? tAll.purchaseVat : 0, ''],
+    ['예상 부가세 차액 (매출세액 − 매입세액)', tAll ? tAll.vatDiff : 0, ''],
+    ['월 차익 (매출 − 매입 공급가)', tAll ? tAll.margin : 0, ''],
+    ['비고', tAll ? (tAll.vatDiff < 0 ? '환급 예상' : '납부 예상') : '매입·매출 자료 없음'],
+    [],
+    ['[통장·카드 — 분류·확인 상태]'],
+    ['항목', '금액/건수'],
+    ['거래 건수', items.length],
+    ['입금 합계', inSum],
+    ['출금 합계', outSum],
+    ['자동 분류', p.auto],
+    ['확인 완료', p.done],
+    ['세무사 확인 필요 (999 미확인)', p.need],
+    ['전달 준비도', p.total ? p.pct + '%' : '0%']
+  ];
+  if (!isCorp) s1.push(['가사경비(경비 제외) 합계', excludedSum]);
+  s1.push(
+    [],
+    ['[참고]'],
+    ['· 금액 단위는 원이며, 부가세 차액 음수는 환급 예상입니다.'],
+    ['· 계정 분류·부가세 공제는 예상치이고, 최종 신고 판단과 책임은 사업자 또는 세무사에게 있습니다.'],
+    ['· 모든 계산은 브라우저 안에서만 이루어졌습니다 (외부 서버 전송 없음).']
+  );
+
+  /* ── 시트 2: 월별 매입·매출 ───────────────────────────── */
+  const s2 = [['월', '매출 건수', '매출 공급가액', '매출 세액', '매입 건수', '매입 공급가액', '매입 세액', '예상 부가세 차액', '월 차익']];
+  if (bizBook.loaded) {
+    bizMonthly(mode).forEach(r => s2.push([r.month, r.salesCount, r.salesSupply, r.salesVat, r.purchaseCount, r.purchaseSupply, r.purchaseVat, r.vatDiff, r.margin]));
+    s2.push(['합계', tAll.salesCount, tAll.salesSupply, tAll.salesVat, tAll.purchaseCount, tAll.purchaseSupply, tAll.purchaseVat, tAll.vatDiff, tAll.margin]);
+    s2.push([]);
+    s2.push(['예상 부가세 차액 = 매출세액 − 매입세액 (음수는 환급) · 월 차익 = 매출 − 매입 공급가']);
+  } else {
+    s2.push(['매입·매출 자료를 불러오지 않았습니다']);
+  }
+
+  /* ── 시트 3: 카테고리·계정별 집계 ────────────────────── */
+  const s3 = [['[매출·매입 카테고리별]'], ['구분', '카테고리', '건수', '공급가액', '세액', '합계', '비중(%)']];
+  if (bizBook.loaded) {
+    const cats = bizCatSummary(mode, 'all');
+    [['매출', 'sales'], ['매입', 'purchase']].forEach(([label, kind]) => {
+      cats[kind].forEach(c => s3.push([label, c.label, c.count, c.supply, c.vat, c.total, Number(bizPct(c.share).replace('%', ''))]));
+      s3.push([`${label} 합계`, '', cats[kind].reduce((a, c) => a + c.count, 0),
+        cats[kind].reduce((a, c) => a + c.supply, 0), cats[kind].reduce((a, c) => a + c.vat, 0),
+        cats[kind + 'Total'], '']);
+    });
+  } else {
+    s3.push(['매입·매출 자료를 불러오지 않았습니다']);
+  }
+  s3.push([], ['[계정과목별 — 통장·카드]'], ['코드', '과목', '유형', '건수', '금액', '부가세 공제']);
+  const accounts = accountSummary(items, isCorp);
+  if (accounts.length) {
+    accounts.forEach(a => {
+      s3.push([a.code, a.name, a.code === 'X' ? '가사경비' : acct(a.code).type, a.count, a.amount, a.vat || '']);
+    });
+    s3.push(['합계', '', '', accounts.reduce((a, b) => a + b.count, 0), accounts.reduce((a, b) => a + b.amount, 0), accounts.reduce((a, b) => a + b.vat, 0)]);
+  } else {
+    s3.push(['분류된 거래가 없습니다']);
+  }
+
+  /* ── 시트 4: 상세 내역 ────────────────────────────────── */
+  const s4 = [['[통장·카드 분류 내역]'], ['일자', '적요', '채널', '출금', '입금', '분류(계정)', '상태', '부가세', '증빙']];
+  items.slice().sort((a, b) => String(a.row.ts).localeCompare(String(b.row.ts))).forEach(it => {
+    const r = it.resolved;
+    s4.push([
+      dateOf(it.row.ts), it.row.desc, it.row.ch || '',
+      it.row.out || '', it.row.in || '',
+      r ? (r.code === 'X' ? '가사경비(경비 제외)' : `${r.code} ${acct(r.code).name}`) : '미확인(999)',
+      statusLabel(it), r ? vatLabel(r.vat) : '', r ? r.evidence : '미확인'
+    ]);
+  });
+  s4.push([], ['[매입·매출 상세]'], ['일자', '구분', '거래처', '품목', '공급가액', '세액', '합계', '카테고리', '수정·차감']);
+  if (bizBook.loaded) {
+    bizBook.rows.slice().sort((a, b) => String(a.d).localeCompare(String(b.d))).forEach(r => {
+      const def = bizCatDef(mode, bizRowCat(mode, r));
+      s4.push([
+        r.d, r.kind === 'sales' ? '매출' : '매입', r.p, r.i || '', r.supply, r.vat, r.supply + r.vat,
+        def ? def.label : '기타', (r.adj || r.supply < 0) ? '수정·차감' : ''
+      ]);
+    });
+  } else {
+    s4.push(['매입·매출 자료를 불러오지 않았습니다']);
+  }
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, xlsxSheet(s1, [36, 22, 12]), '요약 보고');
+  XLSX.utils.book_append_sheet(wb, xlsxSheet(s2, [11, 11, 16, 14, 11, 16, 14, 18, 16]), '월별 매입·매출');
+  XLSX.utils.book_append_sheet(wb, xlsxSheet(s3, [10, 26, 12, 14, 16, 14, 20]), '카테고리·계정별 집계');
+  XLSX.utils.book_append_sheet(wb, xlsxSheet(s4, [12, 30, 10, 14, 14, 22, 16, 14, 12]), '상세 내역');
+  return wb;
+}
+
+function downloadXlsxReport(mode) {
+  const wb = buildReportWorkbook(mode);
+  if (!wb) { toast('엑셀 내보내기를 준비하지 못했습니다 · 페이지를 새로고침해 주세요', 4000); return; }
+  let out;
+  try {
+    out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  } catch (e) {
+    toast('엑셀 파일을 만들지 못했습니다 · 다시 시도해 주세요', 4000);
+    return;
+  }
+  const name = `세무패스_${mode === 'corporate' ? '법인' : '개인'}_정산보고서_${ymd()}.xlsx`;
+  downloadBlob(name, new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  toast('정산 엑셀을 저장했습니다 · 4시트 (요약·월별·집계·상세)', 3400);
+}
+
+function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 /* ── 리포트 (화면/인쇄/HTML 저장 공용) ───────────────────── */
 function reportData(mode) {
   const p = progressOf(mode);
@@ -1764,14 +1933,271 @@ function restore() {
   } catch (e) { /* 손상된 저장값은 무시 */ }
 }
 
+/* ══════════════════════════════════════════════════════════
+ * 작업 백업 — 파일 하나로 저장하고, 다른 브라우저·PC에서 복원
+ * 파일은 브라우저에서만 만들어지고 읽힙니다(서버 전송 없음).
+ * ══════════════════════════════════════════════════════════ */
+let undoSnapshot = null;
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+function ymd(d) {
+  const t = d || new Date();
+  return `${t.getFullYear()}-${pad2(t.getMonth() + 1)}-${pad2(t.getDate())}`;
+}
+function hhmm(d) {
+  const t = d || new Date();
+  return `${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+}
+function numOr(v, dflt) {
+  const n = Number(v);
+  return isFinite(n) ? n : dflt;
+}
+
+function workCounts(s) {
+  const st = s || state;
+  const rows = st.data.personal.rows.length + st.data.corporate.rows.length;
+  const bizRows = st.biz.personal.rows.length + st.biz.corporate.rows.length;
+  const answers = Object.keys(st.data.personal.answers || {}).length + Object.keys(st.data.corporate.answers || {}).length;
+  return { rows: rows, bizRows: bizRows, answers: answers };
+}
+
+function buildBackup() {
+  const now = new Date();
+  return {
+    app: '세무패스',
+    kind: BACKUP_KIND,
+    schema: BACKUP_SCHEMA,
+    version: `v${APP_VERSION.split('.').slice(0, 2).join('.')}`,
+    savedAt: now.toISOString(),
+    savedAtLabel: `${ymd(now)} ${hhmm(now)}`,
+    counts: workCounts(),
+    mode: state.mode,
+    data: state.data,
+    settings: state.settings,
+    filter: state.filter,
+    biz: state.biz,
+    bizMonth: state.bizMonth
+  };
+}
+
+function setBackupStatus(text, ok) {
+  const el = $('#backupStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('is-ok', !!ok);
+}
+
+function saveBackup() {
+  const c = workCounts();
+  if (!c.rows && !c.bizRows) {
+    toast('아직 저장할 작업이 없습니다 · 자료를 먼저 불러오세요', 3400);
+    return;
+  }
+  const payload = buildBackup();
+  const name = `세무패스_작업백업_${ymd()}.json`;
+  download(name, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  setBackupStatus(`마지막 백업 ${payload.savedAtLabel} · 거래 ${c.rows}건 · 매입·매출 ${c.bizRows}건`, true);
+  toast(`작업 백업을 저장했습니다 · 거래 ${c.rows}건 · 매입·매출 ${c.bizRows}건`, 3400);
+}
+
+/* 스키마 검증 — 문제가 있으면 사장님이 읽을 수 있는 한 줄, 없으면 '' */
+function backupIssue(o) {
+  if (o === null || typeof o !== 'object' || Array.isArray(o)) return 'JSON 개체가 아닙니다';
+  if (o.kind !== BACKUP_KIND) {
+    if (o.kind) return '세무패스 작업 백업이 아닌 다른 종류의 파일입니다';
+    return '세무패스 작업 백업 파일이 아닙니다 (.json) — 다른 프로그램에서 만든 파일로 보입니다';
+  }
+  if (numOr(o.schema, 1) > BACKUP_SCHEMA) {
+    return `${o.version || '더 새로운 버전'}에서 만든 백업입니다 — 세무패스를 새로고침한 뒤 다시 불러와 주세요`;
+  }
+  if (!o.data || typeof o.data !== 'object' || Array.isArray(o.data)) return '백업 파일에 작업 내용(data)이 없습니다';
+  for (const m of ['personal', 'corporate']) {
+    const label = m === 'personal' ? '개인' : '법인';
+    const book = o.data[m];
+    if (book != null) {
+      if (typeof book !== 'object' || Array.isArray(book)) return `${label} 대장(Book) 형식이 올바르지 않습니다`;
+      if (book.rows != null && !Array.isArray(book.rows)) return `${label} 거래 목록(rows)이 배열 형식이 아닙니다`;
+      if (Array.isArray(book.rows) && book.rows.some(r => !r || typeof r !== 'object' || Array.isArray(r))) return `${label} 02 대장에 잘못된 거래 행이 있습니다`;
+      if (book.answers != null && (typeof book.answers !== 'object' || Array.isArray(book.answers))) return `${label} 확인 답변(answers) 형식이 올바르지 않습니다`;
+    }
+    const biz = o.biz && o.biz[m];
+    if (biz != null) {
+      if (typeof biz !== 'object' || Array.isArray(biz)) return `${label} 매입·매출 집계 형식이 올바르지 않습니다`;
+      if (biz.rows != null && !Array.isArray(biz.rows)) return `${label} 매입·매출 거래 목록(rows)이 배열 형식이 아닙니다`;
+      if (Array.isArray(biz.rows) && biz.rows.some(r => !r || typeof r !== 'object' || Array.isArray(r))) return `${label} 매입·매출 거래에 잘못된 행이 있습니다`;
+    }
+  }
+  if (o.settings != null && (typeof o.settings !== 'object' || Array.isArray(o.settings))) return '기장료 설정(settings) 형식이 올바르지 않습니다';
+  return '';
+}
+
+/* 백업 JSON → 앱이 쓰는 형태로 정리 (모르는 값은 기본값으로) */
+function normLedgerBook(src) {
+  const s = (src && typeof src === 'object') ? src : {};
+  const rows = (Array.isArray(s.rows) ? s.rows : [])
+    .filter(r => r && typeof r === 'object')
+    .map((r, i) => ({
+      id: String(r.id != null && r.id !== '' ? r.id : `r_${Date.now()}_${i}`),
+      ts: String(r.ts == null ? '' : r.ts),
+      desc: String(r.desc == null ? '' : r.desc),
+      out: Math.abs(Math.round(numOr(r.out, 0))),
+      in: Math.abs(Math.round(numOr(r.in, 0))),
+      ch: String(r.ch || '계좌'),
+      src: String(r.src || 'upload')
+    }))
+    .filter(r => r.ts && (r.out || r.in));
+  const answers = {};
+  if (s.answers && typeof s.answers === 'object' && !Array.isArray(s.answers)) {
+    Object.keys(s.answers).forEach(k => {
+      if (typeof s.answers[k] === 'string' && s.answers[k]) answers[k] = s.answers[k];
+    });
+  }
+  return {
+    loaded: !!s.loaded || rows.length > 0,
+    meta: (s.meta && typeof s.meta === 'object') ? s.meta : null,
+    rows: rows,
+    answers: answers
+  };
+}
+
+function normBizBook(src) {
+  const s = (src && typeof src === 'object') ? src : {};
+  const rows = (Array.isArray(s.rows) ? s.rows : [])
+    .filter(r => r && typeof r === 'object')
+    .map((r, i) => ({
+      id: String(r.id != null && r.id !== '' ? r.id : `b_${Date.now()}_${i}`),
+      d: String(r.d == null ? '' : r.d),
+      kind: r.kind === 'sales' ? 'sales' : 'purchase',
+      src: String(r.src || '올린 자료'),
+      p: String(r.p == null ? '' : r.p),
+      i: String(r.i == null ? '' : r.i),
+      supply: Math.round(numOr(r.supply, 0)),
+      vat: Math.round(numOr(r.vat, 0)),
+      cat: String(r.cat || ''),
+      adj: !!r.adj
+    }))
+    .filter(r => r.d);
+  const overrides = {};
+  if (s.overrides && typeof s.overrides === 'object' && !Array.isArray(s.overrides)) {
+    Object.keys(s.overrides).forEach(k => {
+      if (typeof s.overrides[k] === 'string' && s.overrides[k]) overrides[k] = s.overrides[k];
+    });
+  }
+  return {
+    loaded: !!s.loaded || rows.length > 0,
+    meta: (s.meta && typeof s.meta === 'object') ? s.meta : null,
+    rows: rows,
+    overrides: overrides
+  };
+}
+
+function normSettings(src, mode) {
+  const out = Object.assign({}, FEE_DEFAULTS[mode]);
+  if (src && typeof src === 'object') {
+    Object.keys(out).forEach(k => {
+      const n = Number(src[k]);
+      if (isFinite(n) && n >= 0) out[k] = Math.min(999, Math.round(n));
+    });
+  }
+  return out;
+}
+
+function applyBackup(o) {
+  const before = JSON.parse(JSON.stringify({
+    mode: state.mode, data: state.data, settings: state.settings, filter: state.filter,
+    biz: state.biz, bizMonth: state.bizMonth
+  }));
+  const prevCounts = workCounts();
+
+  state.mode = (o.mode === 'personal' || o.mode === 'corporate') ? o.mode : 'corporate';
+  ['personal', 'corporate'].forEach(m => {
+    state.data[m] = normLedgerBook(o.data && o.data[m]);
+    state.biz[m] = normBizBook(o.biz && o.biz[m]);
+    state.settings[m] = normSettings(o.settings && o.settings[m], m);
+    const f = o.filter && o.filter[m];
+    state.filter[m] = (f === 'need' || f === 'done' || f === 'auto') ? f : 'all';
+    const bm = o.bizMonth && o.bizMonth[m];
+    state.bizMonth[m] = (typeof bm === 'string' && /^(all|\d{4}-\d{2})$/.test(bm)) ? bm : 'all';
+  });
+
+  persist();
+  renderChrome();
+
+  /* 지금 화면을 되돌릴 수 있게 한 단계 보관 (백업이 엉뚱한 파일이어도 작업을 잃지 않도록) */
+  undoSnapshot = prevCounts.rows || prevCounts.bizRows ? before : null;
+  const undoBtn = $('#backupUndo');
+  if (undoBtn) undoBtn.hidden = !undoSnapshot;
+
+  const c = workCounts();
+  const when = o.savedAtLabel || (o.savedAt ? String(o.savedAt).slice(0, 16).replace('T', ' ') : '백업 파일');
+  const parts = [
+    `개인 ${state.data.personal.rows.length}건`,
+    `법인 ${state.data.corporate.rows.length}건`,
+    `매입·매출 ${c.bizRows}건`
+  ];
+  if (c.answers) parts.push(`확인 답변 ${c.answers}건`);
+  setBackupStatus(`백업 복원 ${when} 기준 · ${parts.join(' · ')}`, true);
+  toast(`백업을 불러왔습니다 · ${parts.join(' · ')}`, 3800);
+
+  const sec = document.getElementById('ledger');
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function undoBackupRestore() {
+  if (!undoSnapshot) return;
+  const snap = undoSnapshot;
+  state.mode = snap.mode;
+  state.data = snap.data;
+  state.settings = snap.settings;
+  state.filter = snap.filter;
+  state.biz = snap.biz;
+  state.bizMonth = snap.bizMonth;
+  undoSnapshot = null;
+  const undoBtn = $('#backupUndo');
+  if (undoBtn) undoBtn.hidden = true;
+  persist();
+  renderChrome();
+  setBackupStatus('불러오기를 되돌렸습니다 · 이전 작업 내용으로 돌아왔습니다', true);
+  toast('불러오기를 되돌렸습니다 · 이전 작업 내용으로 돌아왔습니다', 3400);
+}
+
+async function loadBackupFile(file) {
+  if (!file) return;
+  if (file.size > 24 * 1024 * 1024) {
+    toast('백업 파일이 너무 큽니다 · 24MB 이하 파일을 선택해 주세요', 4200);
+    return;
+  }
+  let text = '';
+  try {
+    text = await file.text();
+  } catch (e) {
+    toast('파일을 읽지 못했습니다 · 다시 선택해 주세요', 4000);
+    return;
+  }
+  text = String(text).replace(/^\uFEFF/, '');
+  let obj;
+  try {
+    obj = JSON.parse(text);
+  } catch (e) {
+    toast('불러오지 못했습니다 · 세무패스 작업 백업(.json)이 아니거나 파일이 손상되었습니다', 4600);
+    return;
+  }
+  const issue = backupIssue(obj);
+  if (issue) {
+    toast(`불러오지 못했습니다 · ${issue}`, 5200);
+    return;
+  }
+  applyBackup(obj);
+}
+
 /* ── 토스트 ───────────────────────────────────────────────── */
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('is-on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('is-on'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('is-on'), ms || 2600);
 }
 
 /* 카드 하나를 답한 뒤: 스크롤·포커스를 잃지 않도록 필요한 영역만 갱신 */
@@ -1831,6 +2257,15 @@ function init() {
 
   // 샘플
   $$('[data-sample]').forEach(b => b.addEventListener('click', () => loadSample(b.dataset.sample)));
+
+  /* ── 작업 백업 (저장 / 불러오기 / 되돌리기) ───────────── */
+  $('#backupSave').addEventListener('click', saveBackup);
+  $('#backupInput').addEventListener('change', async e => {
+    const f = (e.target.files || [])[0];
+    e.target.value = '';
+    await loadBackupFile(f);
+  });
+  $('#backupUndo').addEventListener('click', undoBackupRestore);
 
   /* ── 매입·매출 집계 ────────────────────────────────────── */
   $$('[data-biz-sample]').forEach(b => b.addEventListener('click', () => loadBizSample(b.dataset.bizSample)));
@@ -2035,20 +2470,25 @@ function init() {
       armed = true;
       btn.textContent = '한 번 더 누르면 지웁니다';
       btn.classList.add('is-armed');
-      armTimer = setTimeout(() => { armed = false; btn.textContent = '이번 달 비우기'; btn.classList.remove('is-armed'); }, 3200);
+      armTimer = setTimeout(() => { armed = false; btn.textContent = '작업 비우기'; btn.classList.remove('is-armed'); }, 3200);
       return;
     }
     clearTimeout(armTimer);
     armed = false;
-    btn.textContent = '이번 달 비우기';
+    btn.textContent = '작업 비우기';
     btn.classList.remove('is-armed');
+    const wasMode = state.mode === 'corporate' ? '법인' : '개인';
     state.data[state.mode] = emptyBook();
     state.biz[state.mode] = emptyBizBook();
     state.bizMonth[state.mode] = 'all';
     state.filter[state.mode] = 'all';
+    undoSnapshot = null;
+    const undoBtn = $('#backupUndo');
+    if (undoBtn) undoBtn.hidden = true;
     persist();
     renderChrome();
-    toast('이번 달 자료를 비웠습니다');
+    setBackupStatus('작업 내용은 이 브라우저에만 저장됩니다 — 백업 파일로 옮겨 두세요.');
+    toast(`${wasMode} 작업을 비웠습니다 · 다른 사업자 유형 자료는 그대로입니다`, 3200);
     document.getElementById('ledger').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
@@ -2068,6 +2508,7 @@ function handleDownload(key) {
   if (key === 'excluded') return download(`${base}_가사경비제외.csv`, buildExcludedCsv(), 'text/csv;charset=utf-8');
   if (key === 'report') return download(`${base}_${m === 'corporate' ? '결산조정패키지' : '신고요약'}.html`, reportHtml(m, true), 'text/html;charset=utf-8');
   if (key === 'monthly') return download(`${bizFileBase(m)}.csv`, buildBizSummaryCsv(m), 'text/csv;charset=utf-8');
+  if (key === 'xlsx') return downloadXlsxReport(m);
 }
 
 document.addEventListener('DOMContentLoaded', init);
