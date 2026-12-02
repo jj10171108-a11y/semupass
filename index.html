@@ -3,17 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- 보안: 외부 스크립트·외부 연결·객체 삽입을 모두 차단. 인라인 스크립트/스타일 없음(전부 같은 출처 파일) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>세무패스 — 기장 대신, 결산 한 번</title>
 <meta name="description" content="개인사업자·1인 법인의 통장과 카드 내역을 브라우저에서만 정리해, 세무사에게 바로 넘기는 결산 패키지로 만듭니다. 회원가입 없이, 외부 서버 전송 없이.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#0e7c5a">
 <meta name="application-name" content="세무패스">
-<meta name="version" content="1.0.0">
+<meta name="version" content="1.0.1">
 <meta property="og:type" content="website">
 <meta property="og:title" content="세무패스 — 기장 대신, 결산 한 번">
 <meta property="og:description" content="매달 기장료 대신, 1년에 한 번 정리. 통장·카드 내역은 브라우저 안에서만 처리합니다.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230e1a16'/%3E%3Cg fill='%238fe9c0'%3E%3Crect x='9' y='10' width='14' height='2.6' rx='1.3'/%3E%3Crect x='9' y='15' width='14' height='2.6' rx='1.3'/%3E%3Crect x='9' y='20' width='9' height='2.6' rx='1.3'/%3E%3C/g%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=1.0.0">
+<link rel="stylesheet" href="styles.css?v=1.0.1">
 </head>
 <body data-mode="corporate">
 
@@ -368,7 +371,7 @@
 
     <div class="card export-card">
       <div class="exp-head">
-        <div class="ring" id="expRing" style="--p:0">
+        <div class="ring" id="expRing">
           <div class="ring-in"><b id="expPercent">0%</b><span>정리 완료</span></div>
         </div>
         <div class="exp-copy">
@@ -439,9 +442,9 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="vendor/xlsx.full.min.js?v=1.0.0"></script>
-<script src="data.js?v=1.0.0"></script>
-<script src="fileio.js?v=1.0.0"></script>
-<script src="app.js?v=1.0.0"></script>
+<script src="vendor/xlsx.full.min.js?v=1.0.1"></script>
+<script src="data.js?v=1.0.1"></script>
+<script src="fileio.js?v=1.0.1"></script>
+<script src="app.js?v=1.0.1"></script>
 </body>
 </html>

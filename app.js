@@ -5,7 +5,7 @@
 'use strict';
 
 const STORE_KEY = 'taxpass.v2';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const BACKUP_KIND = 'taxpass.workbackup';
 const BACKUP_SCHEMA = 1;
 
@@ -37,6 +37,32 @@ const $ = sel => document.querySelector(sel);
 const $$ = sel => Array.from(document.querySelectorAll(sel));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/* ── 보안 유틸 ────────────────────────────────────────────────
+ *  1) 위험 키(__proto__·constructor·prototype) 차단 — JSON.parse 리바이버
+ *     백업 파일이나 localStorage 값이 프로토타입을 건드리지 못하게 한다.
+ *  2) CSV·엑셀 수식 인젝션 무력화 — =,+,-,@,TAB,CR 로 시작하는 '문자열'에
+ *     선행 ' 을 붙인다. 단 '-1000' 같은 순수 음수 숫자는 그대로 둔다.
+ *  3) 업로드·복원 최대 행 수 제한 — 대용량 파일로 브라우저가 멈추지 않게.
+ * ───────────────────────────────────────────────────────────── */
+const MAX_ROWS = 50000;
+const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype'];
+const PURE_NUMBER = /^[-+]?\d+(?:\.\d+)?$/;
+
+function safeJsonParse(text) {
+  return JSON.parse(text, (k, v) => (UNSAFE_KEYS.indexOf(k) >= 0 ? undefined : v));
+}
+
+function formulaGuard(s) {
+  if (!s) return s;
+  if (!/^[=+\-@\t\r]/.test(s)) return s;   // 위험 접두문자 아님
+  if (PURE_NUMBER.test(s)) return s;       // -1000 / +1200 같은 순수 숫자는 그대로
+  return "'" + s;
+}
+
+function guardCell(v) {
+  return typeof v === 'string' ? formulaGuard(v) : v;
+}
+
 /* ── 분류 ─────────────────────────────────────────────────── */
 function classify(row, mode) {
   const isIn = row.in > 0;
@@ -52,7 +78,8 @@ function classify(row, mode) {
 function itemView(row, mode) {
   const c = classify(row, mode);
   const q = c.q ? QUESTIONS[mode][c.q] : null;
-  const ansId = state.data[mode].answers[row.id];
+  const answers = state.data[mode].answers || {};
+  const ansId = Object.prototype.hasOwnProperty.call(answers, row.id) ? answers[row.id] : null;
   const opt = q && ansId ? q.options.find(o => o.id === ansId) : null;
   let resolved = null;
   if (c.auto) {
@@ -221,9 +248,10 @@ function renderLedger() {
   const items = modeItems(m);
   const p = progressOf(m);
   const filter = state.filter[m];
+  const meta = book.meta || {};   /* 백업·저장값에 meta가 없어도 화면이 죽지 않게 */
 
   $('#ledgerMeta').innerHTML = book.loaded
-    ? `<span class="meta-strong">${esc(book.meta.company)}</span><span class="dot"></span><span>${esc(periodLabel(book.meta.period))}</span><span class="dot"></span><span>${esc(book.meta.label)}</span>${book.meta.note ? `<span class="dot"></span><span>${esc(book.meta.note)}</span>` : ''}`
+    ? `<span class="meta-strong">${esc(meta.company)}</span><span class="dot"></span><span>${esc(periodLabel(meta.period))}</span><span class="dot"></span><span>${esc(meta.label)}</span>${meta.note ? `<span class="dot"></span><span>${esc(meta.note)}</span>` : ''}`
     : '<span class="muted">아직 불러온 자료가 없습니다</span>';
 
   const counts = {
@@ -361,7 +389,7 @@ function renderQueue() {
         <span class="rv-amt num">${esc(won(it.total))}</span>
       </div>
       <h3 class="rv-title">${esc(q.title)}</h3>
-      <p class="rv-ask">${q.ask(Object.assign({}, it.row, { total: it.total }))}</p>
+      <p class="rv-ask">${esc(q.ask(Object.assign({}, it.row, { total: it.total })))}</p>
       <p class="rv-why">${esc(q.why)}</p>
       <div class="opts${dense ? ' two-col compact' : ''}${dense && q.options.length % 2 ? ' odd-last' : ''}" role="group" aria-label="${esc(q.title)} 선택">
         ${q.options.map((o, i) => `
@@ -877,7 +905,9 @@ function parseBizGrid(grid, mode, forcedKind, nameHint) {
   }
 
   const rows = [];
+  let capped = false;
   for (let r = head.row + 1; r < g.length; r++) {
+    if (rows.length >= MAX_ROWS) { capped = true; break; }
     const cells = g[r] || [];
     if (cells.filter(c => String(c).trim()).length < 3) continue;
     const p = cleanText(idx.partner >= 0 ? cells[idx.partner] : '');
@@ -923,7 +953,7 @@ function parseBizGrid(grid, mode, forcedKind, nameHint) {
     });
   }
   if (!rows.length) return { error: '읽을 수 있는 거래 행이 없습니다' + (idx.supply < 0 && idx.total < 0 ? ' · 공급가액 열 확인' : '') };
-  return { rows: rows, meta: { company: bizMetaCompany(g, head.row) }, hasPartner: idx.partner >= 0, docKind: docKind };
+  return { rows: rows, meta: { company: bizMetaCompany(g, head.row) }, hasPartner: idx.partner >= 0, docKind: docKind, capped: capped };
 }
 
 function addBizRows(parsed, opts) {
@@ -946,15 +976,16 @@ function addBizRows(parsed, opts) {
   persist();
   renderChrome();
   const failTxt = opts.fails && opts.fails.length ? ` · 실패 ${opts.fails.length}개(${opts.fails.join(', ')})` : '';
+  const capTxt = opts.capped ? ` · 최대 ${MAX_ROWS.toLocaleString('ko-KR')}행까지만 반영` : '';
   if ((opts.files && opts.files > 1) || (opts.fails && opts.fails.length)) {
     const sc = parsed.rows.filter(r => r.kind === 'sales').length;
     const pc = parsed.rows.filter(r => r.kind === 'purchase').length;
     const parts = [];
     if (sc) parts.push(`매출 ${sc}건`);
     if (pc) parts.push(`매입 ${pc}건`);
-    toast(`${opts.files}개 파일 반영 (${(parts.join(' · ') || parsed.rows.length + '건')} 추가) · 총 ${book.rows.length}건${failTxt}`);
+    toast(`${opts.files}개 파일 반영 (${(parts.join(' · ') || parsed.rows.length + '건')} 추가) · 총 ${book.rows.length}건${failTxt}${capTxt}`);
   } else {
-    toast(`${parsed.rows.length}건을 집계에 추가했습니다 · 총 ${book.rows.length}건${failTxt}`);
+    toast(`${parsed.rows.length}건을 집계에 추가했습니다 · 총 ${book.rows.length}건${failTxt}${capTxt}`);
   }
   const sec = document.getElementById('biz');
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1166,7 +1197,7 @@ function readStatementMeta(g, headRow) {
       seen.add(t);
       parts.push(t);
     });
-    const line = parts.join(' ');
+    const line = parts.join(' ').slice(0, 500);   /* 머리말 줄만 본다 — 긴 문자열 역추적 방어 */
     if (!line) continue;
     let m = line.match(/계좌번호\s*[:：]?\s*([0-9][0-9-]{5,})/);
     if (m && !meta.account) meta.account = m[1];
@@ -1207,8 +1238,10 @@ function parseStatementGrid(grid) {
   const meta = readStatementMeta(g, head.row);
   const rows = [];
   const zeroRows = [];
+  let capped = false;
 
   for (let r = head.row + 1; r < g.length; r++) {
+    if (rows.length >= MAX_ROWS) { capped = true; break; }
     const cells = g[r];
     if (!cells || !cells.some(c => String(c).trim() !== '')) continue;
     const dateCell = idx.date >= 0 ? cells[idx.date] : '';
@@ -1246,7 +1279,7 @@ function parseStatementGrid(grid) {
     return { error: '읽을 수 있는 거래 행이 없습니다' + (zeroRows.length ? ` · 0원 ${zeroRows.length}건만 있습니다` : '') };
   }
   const period = meta.from ? (meta.from === meta.to ? meta.from : `${meta.from} ~ ${meta.to}`) : periodOfRows(rows);
-  return { rows: rows, zeroRows: zeroRows, period: period, meta: meta };
+  return { rows: rows, zeroRows: zeroRows, period: period, meta: meta, capped: capped };
 }
 
 /* 파일 읽기 결과(텍스트 또는 엑셀 시트들) → 통장·카드 거래 */
@@ -1331,23 +1364,25 @@ function normalizeTs(v) {
 
 /* ── 내보내기: 공통 ───────────────────────────────────────── */
 function csvCell(v) {
-  const s = String(v == null ? '' : v);
+  let s = String(v == null ? '' : v);
+  s = formulaGuard(s);            // =,+,-,@,TAB,CR 로 시작하는 문자열 무력화
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function csvText(rows) {
   return rows.map(r => r.map(csvCell).join(',')).join('\r\n');
 }
 function download(filename, text, mime) {
+  const name = String(filename || 'download').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
   const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
-  toast(filename + ' 저장됨');
+  toast(name + ' 저장됨');
 }
 function fileBase(mode) {
   const book = state.data[mode];
@@ -1507,7 +1542,10 @@ function buildExcludedCsv() {
  *   SheetJS는 vendor/에 함께 들어 있는 로컬 사본만 씁니다(외부 요청 없음).
  * ══════════════════════════════════════════════════════════ */
 function xlsxSheet(aoa, widths) {
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  /* 셀 값이 '='로 시작하면 SheetJS가 수식으로 바꿔 저장할 수 있다.
+   * 문자열 위험 접두문자는 미리 무력화하고, 수식 자동 변환도 꺼 둔다. */
+  const safe = aoa.map(row => (Array.isArray(row) ? row.map(guardCell) : row));
+  const ws = XLSX.utils.aoa_to_sheet(safe, { cellFormula: false });
   if (widths) ws['!cols'] = widths.map(w => ({ wch: w }));
   return ws;
 }
@@ -1803,7 +1841,7 @@ function reportHtml(mode, standalone) {
     <section class="rp-sec">
       <h2>정리 상태</h2>
       <div class="rp-progress">
-        <div class="rp-bar"><i style="width:${p.pct}%"></i></div>
+        <div class="rp-bar"><i data-w="${p.pct}"${standalone ? ` style="width:${p.pct}%"` : ''}></i></div>
         <b>${p.pct}%</b>
         <span>${p.ready}/${p.total}건 정리 · 확인 필요 ${p.need}건 · 자동분류 ${p.auto}건</span>
       </div>
@@ -1845,6 +1883,7 @@ function reportHtml(mode, standalone) {
   if (!standalone) return body;
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>${esc(d.title)} · ${esc(d.book.meta ? d.book.meta.company : '세무패스')}</title>
 <style>
   :root{--ink:#14201c;--sub:#5b6b64;--line:#e3e7e2;--accent:${mode === 'corporate' ? '#0e7c5a' : '#0b5fa5'};--warn:#b25e00;--soft:#f4f6f3}
@@ -1896,6 +1935,10 @@ function openReport() {
   const mode = state.mode;
   if (!state.data[mode].loaded) return;
   $('#reportSheet').innerHTML = reportHtml(mode, false);
+  /* CSP(style-src 'self') 아래에서는 인라인 style 속성이 막히므로
+   * 리포트 진행 바 폭은 CSSOM으로 지정한다. */
+  const bar = $('#reportSheet .rp-bar > i');
+  if (bar) bar.style.width = (bar.getAttribute('data-w') || '0') + '%';
   $('#reportOverlay').hidden = false;
   document.body.classList.add('report-open');
   $('#reportOverlay').setAttribute('aria-hidden', 'false');
@@ -1920,15 +1963,17 @@ function restore() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return;
-    const s = JSON.parse(raw);
+    const s = safeJsonParse(raw);
     if (!s || !s.data) return;
     if (s.mode === 'personal' || s.mode === 'corporate') state.mode = s.mode;
     ['personal', 'corporate'].forEach(m => {
-      if (s.data[m]) state.data[m] = Object.assign(emptyBook(), s.data[m]);
-      if (s.settings && s.settings[m]) state.settings[m] = Object.assign({}, FEE_DEFAULTS[m], s.settings[m]);
-      if (s.filter && s.filter[m]) state.filter[m] = s.filter[m];
-      if (s.biz && s.biz[m]) state.biz[m] = Object.assign(emptyBizBook(), s.biz[m]);
-      if (s.bizMonth && s.bizMonth[m]) state.bizMonth[m] = s.bizMonth[m];
+      if (s.data && s.data[m]) state.data[m] = normLedgerBook(s.data[m]);
+      if (s.settings && s.settings[m]) state.settings[m] = normSettings(s.settings[m], m);
+      const f = s.filter && s.filter[m];
+      state.filter[m] = (f === 'need' || f === 'done' || f === 'auto') ? f : state.filter[m];
+      if (s.biz && s.biz[m]) state.biz[m] = normBizBook(s.biz[m]);
+      const bm = s.bizMonth && s.bizMonth[m];
+      if (typeof bm === 'string' && /^(all|\d{4}-\d{2})$/.test(bm)) state.bizMonth[m] = bm;
     });
   } catch (e) { /* 손상된 저장값은 무시 */ }
 }
@@ -2018,6 +2063,7 @@ function backupIssue(o) {
       if (typeof book !== 'object' || Array.isArray(book)) return `${label} 대장(Book) 형식이 올바르지 않습니다`;
       if (book.rows != null && !Array.isArray(book.rows)) return `${label} 거래 목록(rows)이 배열 형식이 아닙니다`;
       if (Array.isArray(book.rows) && book.rows.some(r => !r || typeof r !== 'object' || Array.isArray(r))) return `${label} 02 대장에 잘못된 거래 행이 있습니다`;
+      if (Array.isArray(book.rows) && book.rows.length > MAX_ROWS) return `${label} 02 대장이 너무 큽니다 (${book.rows.length.toLocaleString()}행 · 최대 ${MAX_ROWS.toLocaleString()}행)`;
       if (book.answers != null && (typeof book.answers !== 'object' || Array.isArray(book.answers))) return `${label} 확인 답변(answers) 형식이 올바르지 않습니다`;
     }
     const biz = o.biz && o.biz[m];
@@ -2025,16 +2071,27 @@ function backupIssue(o) {
       if (typeof biz !== 'object' || Array.isArray(biz)) return `${label} 매입·매출 집계 형식이 올바르지 않습니다`;
       if (biz.rows != null && !Array.isArray(biz.rows)) return `${label} 매입·매출 거래 목록(rows)이 배열 형식이 아닙니다`;
       if (Array.isArray(biz.rows) && biz.rows.some(r => !r || typeof r !== 'object' || Array.isArray(r))) return `${label} 매입·매출 거래에 잘못된 행이 있습니다`;
+      if (Array.isArray(biz.rows) && biz.rows.length > MAX_ROWS) return `${label} 매입·매출 거래가 너무 많습니다 (${biz.rows.length.toLocaleString()}행 · 최대 ${MAX_ROWS.toLocaleString()}행)`;
     }
   }
   if (o.settings != null && (typeof o.settings !== 'object' || Array.isArray(o.settings))) return '기장료 설정(settings) 형식이 올바르지 않습니다';
   return '';
 }
 
-/* 백업 JSON → 앱이 쓰는 형태로 정리 (모르는 값은 기본값으로) */
+/* 백업 JSON → 앱이 쓰는 형태로 정리 (모르는 값은 기본값으로)
+ *   · 위험 키(__proto__ 등)는 safeJsonParse에서 이미 제거된 상태로 들어온다.
+ *   · meta는 화면에 쓰는 문자열 필드만 추려(길이 200자) 새 객체로 복사한다.
+ *   · 거래 행은 MAX_ROWS를 넘으면 잘라 낸다(대용량·변조 파일 방어). */
+function normMeta(src) {
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+  const pick = k => (src[k] == null ? '' : String(src[k]).slice(0, 200));
+  return { company: pick('company'), owner: pick('owner'), period: pick('period'),
+    label: pick('label'), note: pick('note'), source: pick('source') };
+}
+
 function normLedgerBook(src) {
   const s = (src && typeof src === 'object') ? src : {};
-  const rows = (Array.isArray(s.rows) ? s.rows : [])
+  const rows = (Array.isArray(s.rows) ? s.rows.slice(0, MAX_ROWS) : [])
     .filter(r => r && typeof r === 'object')
     .map((r, i) => ({
       id: String(r.id != null && r.id !== '' ? r.id : `r_${Date.now()}_${i}`),
@@ -2054,7 +2111,7 @@ function normLedgerBook(src) {
   }
   return {
     loaded: !!s.loaded || rows.length > 0,
-    meta: (s.meta && typeof s.meta === 'object') ? s.meta : null,
+    meta: normMeta(s.meta),
     rows: rows,
     answers: answers
   };
@@ -2062,7 +2119,7 @@ function normLedgerBook(src) {
 
 function normBizBook(src) {
   const s = (src && typeof src === 'object') ? src : {};
-  const rows = (Array.isArray(s.rows) ? s.rows : [])
+  const rows = (Array.isArray(s.rows) ? s.rows.slice(0, MAX_ROWS) : [])
     .filter(r => r && typeof r === 'object')
     .map((r, i) => ({
       id: String(r.id != null && r.id !== '' ? r.id : `b_${Date.now()}_${i}`),
@@ -2085,7 +2142,7 @@ function normBizBook(src) {
   }
   return {
     loaded: !!s.loaded || rows.length > 0,
-    meta: (s.meta && typeof s.meta === 'object') ? s.meta : null,
+    meta: normMeta(s.meta),
     rows: rows,
     overrides: overrides
   };
@@ -2177,7 +2234,7 @@ async function loadBackupFile(file) {
   text = String(text).replace(/^\uFEFF/, '');
   let obj;
   try {
-    obj = JSON.parse(text);
+    obj = safeJsonParse(text);
   } catch (e) {
     toast('불러오지 못했습니다 · 세무패스 작업 백업(.json)이 아니거나 파일이 손상되었습니다', 4600);
     return;
@@ -2296,7 +2353,8 @@ function init() {
       name: name,
       label: ok.length > 1 ? `${ok.length}개 파일` : first.name,
       files: ok.length,
-      fails: fails
+      fails: fails,
+      capped: ok.some(p => p.parsed && p.parsed.capped)
     });
   });
 
@@ -2345,7 +2403,7 @@ function init() {
       book.overrides[id] = after;
       persist();
       renderBiz();
-      const next = document.querySelector(`[data-cat-row="${id}"]`);
+      const next = Array.from(document.querySelectorAll('[data-cat-row]')).find(el => el.dataset.catRow === id);
       if (next) next.focus({ preventScroll: true });
       toast(`카테고리를 ‘${bizCatLabel(state.mode, after)}’(으)로 바꿨습니다 · 집계 갱신`);
       return;
@@ -2382,6 +2440,7 @@ function init() {
         if (!parsed || parsed.error) { fails.push(`${f.name}(${(parsed && parsed.error) || '형식 확인'})`); continue; }
         if (loaded.encoding === 'euc-kr') bits.add('CP949 자동 변환');
         if (parsed.zeroRows && parsed.zeroRows.length) bits.add(`0원 ${parsed.zeroRows.length}건 제외`);
+        if (parsed.capped) bits.add(`최대 ${MAX_ROWS.toLocaleString('ko-KR')}행까지만 반영`);
         ok.push({ parsed, name: f.name });
       } catch (err) {
         fails.push(`${f.name}(${(err && err.message) || '파일 형식 확인'})`);
@@ -2407,7 +2466,8 @@ function init() {
     if (!text.trim()) { toast('붙여넣은 내용이 없습니다'); return; }
     const parsed = parseTable(text);
     if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
-    addParsedRows(parsed, { channel: $('#channelSel').value, label: '붙여넣기 자료' });
+    addParsedRows(parsed, { channel: $('#channelSel').value, label: '붙여넣기 자료',
+      extra: parsed.capped ? `최대 ${MAX_ROWS.toLocaleString('ko-KR')}행까지만 반영` : '' });
     $('#pasteArea').value = '';
   });
   $('#pasteToggle').addEventListener('click', () => {

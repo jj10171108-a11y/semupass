@@ -10,6 +10,11 @@
 const TPFile = (function () {
   const XLSX = (typeof globalThis !== 'undefined' && globalThis.XLSX) || null;
   const EXCEL_EXT = /\.(xlsx|xlsm|xlsb|xls)$/i;
+  /* 대용량·변조 파일 방어 — 상한을 넘는 부분은 읽지 않고 잘라 낸다 */
+  const MAX_SHEET_ROWS = 50000;   /* 시트당 읽는 행 */
+  const MAX_COLS = 200;           /* 시트당 읽는 열 */
+  const MAX_TEXT_ROWS = 100000;   /* 텍스트(CSV/TSV) 파싱 행 */
+  const MAX_TABLES = 20;          /* HTML 파일에서 보는 표 개수 */
 
   function bytesOf(buf) {
     if (buf instanceof Uint8Array) return buf;
@@ -110,14 +115,17 @@ const TPFile = (function () {
         rows.push(row);
         row = [];
         cur = '';
+        if (rows.length >= MAX_TEXT_ROWS) break;   /* 행 폭탄 방어 */
       } else if (ch === '\r') {
         /* skip */
       } else {
         cur += ch;
       }
     }
-    row.push(cur);
-    rows.push(row);
+    if (rows.length < MAX_TEXT_ROWS) {
+      row.push(cur);
+      rows.push(row);
+    }
     return rows
       .filter(r => r.some(c => String(c).trim() !== ''))
       .map(r => r.map(c => String(c).replace(/\u00a0/g, ' ').trim()));
@@ -168,10 +176,11 @@ const TPFile = (function () {
     if (!ws || !ws['!ref']) return [];
     const range = XLSX.utils.decode_range(ws['!ref']);
     const grid = [];
-    const maxRow = Math.min(range.e.r, range.s.r + 200000);
+    const maxRow = Math.min(range.e.r, range.s.r + MAX_SHEET_ROWS);
+    const maxCol = Math.min(range.e.c, range.s.c + MAX_COLS);
     for (let R = range.s.r; R <= maxRow; R++) {
       const row = [];
-      for (let C = range.s.c; C <= range.e.c; C++) {
+      for (let C = range.s.c; C <= maxCol; C++) {
         const cell = ws[XLSX.utils.encode_cell({ r: R, c: C })];
         row.push(cellText(cell));
       }
@@ -182,7 +191,10 @@ const TPFile = (function () {
 
   function excelGrids(buf) {
     if (!XLSX) throw new Error('엑셀 모듈(vendor/xlsx.full.min.js)을 불러오지 못했습니다');
-    const wb = XLSX.read(bytesOf(buf), { type: 'array', cellDates: false, cellNF: true, cellStyles: false });
+    const wb = XLSX.read(bytesOf(buf), {
+      type: 'array', cellDates: false, cellNF: true, cellStyles: false,
+      sheetRows: MAX_SHEET_ROWS        /* 행 폭탄 방어 — 읽는 행 수 상한 */
+    });
     const out = [];
     (wb.SheetNames || []).forEach(name => {
       const ws = wb.Sheets[name];
@@ -198,6 +210,7 @@ const TPFile = (function () {
     const rows = [];
     const trs = table.rows ? Array.from(table.rows) : [];
     trs.forEach(tr => {
+      if (rows.length >= MAX_SHEET_ROWS) return;
       const row = [];
       Array.from(tr.cells || []).forEach(td => {
         const span = Math.min(20, Math.max(1, parseInt(td.getAttribute('colspan') || '1', 10) || 1));
@@ -218,7 +231,7 @@ const TPFile = (function () {
       return [];
     }
     const out = [];
-    Array.from(doc.querySelectorAll('table')).forEach((t, i) => {
+    Array.from(doc.querySelectorAll('table')).slice(0, MAX_TABLES).forEach((t, i) => {
       const grid = tableGrid(t);
       if (grid.length >= 2) out.push({ name: 'HTML 표 ' + (i + 1), grid: grid });
     });
