@@ -4,9 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>세무패스 — 기장 대신, 결산 한 번</title>
-<meta name="description" content="개인사업자·1인 법인의 통장과 카드 내역을 브라우저에서만 정리해, 세무사에게 바로 넘기는 결산 패키지로 만듭니다.">
+<meta name="description" content="개인사업자·1인 법인의 통장과 카드 내역을 브라우저에서만 정리해, 세무사에게 바로 넘기는 결산 패키지로 만듭니다. 회원가입 없이, 외부 서버 전송 없이.">
 <meta name="color-scheme" content="light">
-<link rel="stylesheet" href="styles.css">
+<meta name="theme-color" content="#0e7c5a">
+<meta name="application-name" content="세무패스">
+<meta name="version" content="1.0.0">
+<meta property="og:type" content="website">
+<meta property="og:title" content="세무패스 — 기장 대신, 결산 한 번">
+<meta property="og:description" content="매달 기장료 대신, 1년에 한 번 정리. 통장·카드 내역은 브라우저 안에서만 처리합니다.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230e1a16'/%3E%3Cg fill='%238fe9c0'%3E%3Crect x='9' y='10' width='14' height='2.6' rx='1.3'/%3E%3Crect x='9' y='15' width='14' height='2.6' rx='1.3'/%3E%3Crect x='9' y='20' width='9' height='2.6' rx='1.3'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css?v=1.0.0">
 </head>
 <body data-mode="corporate">
 
@@ -18,13 +25,15 @@
       <span class="brand-mark" aria-hidden="true"><i></i></span>
       <span class="brand-name">세무패스</span>
       <span class="brand-sub">TAXPASS</span>
+      <span class="brand-ver" title="현재 버전">v1.0</span>
     </a>
     <div class="top-actions">
-      <span class="privacy" title="모든 계산은 이 브라우저 안에서만 이루어집니다">
+      <span class="privacy" title="모든 계산과 파일 처리는 이 브라우저 안에서만 이루어집니다">
         <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 7V5a4 4 0 1 1 8 0v2M3 7h10v7H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-        서버 전송 없음
+        <span class="pv-full">100% 브라우저 로컬 처리 · 서버 전송 없음</span>
+        <span class="pv-short">100% 로컬 처리</span>
       </span>
-      <button id="resetBtn" class="btn ghost sm" type="button">이번 달 비우기</button>
+      <button id="resetBtn" class="btn ghost sm" type="button">작업 비우기</button>
     </div>
   </div>
 </header>
@@ -89,6 +98,27 @@
       <b id="sumReady">0%</b>
       <em>세무사 전달</em>
     </div>
+  </section>
+
+  <!-- ── 신뢰 안내 ──────────────────────────────────────── -->
+  <section class="trust wrap" aria-label="이용 안내">
+    <ul class="trust-in">
+      <li>
+        <span class="trust-k">가입·설치 없음</span>
+        <b>링크만 열면 바로 시작</b>
+        <em>계정도, 프로그램 설치도 필요 없습니다.</em>
+      </li>
+      <li>
+        <span class="trust-k">100% 브라우저 로컬 처리</span>
+        <b>외부 서버 전송 없음</b>
+        <em>통장·카드·세금계산서 파일은 내 컴퓨터 안에서만 읽힙니다.</em>
+      </li>
+      <li>
+        <span class="trust-k">백업·삭제는 직접</span>
+        <b>작업 파일(.json)로 보관</b>
+        <em>다른 PC에서 이어서, 필요 없으면 한 번에 비우기.</em>
+      </li>
+    </ul>
   </section>
 
   <!-- ── 화면 이동 탭 ──────────────────────────────────── -->
@@ -168,6 +198,27 @@
     </div>
 
     <div class="card ledger-card">
+      <div class="backup-bar" id="backupBar">
+        <div class="bkp-copy">
+          <span class="bkp-ico" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 2v8m0 0 3-3m-3 3L5 7M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <div>
+            <b>작업 백업 <em>다른 PC·브라우저에서 이어서</em></b>
+            <p>대장·확인 답변·매입매출 집계·기장료 설정을 파일 하나(<code>.json</code>)로 저장합니다. 불러오면 지금 작업이 그 내용으로 바뀝니다.</p>
+            <p class="bkp-status" id="backupStatus">작업 내용은 이 브라우저에만 저장됩니다 — 백업 파일로 옮겨 두세요.</p>
+          </div>
+        </div>
+        <div class="bkp-actions">
+          <button class="btn ghost sm" id="backupSave" type="button">백업 저장</button>
+          <label class="btn ghost sm bkp-file">
+            <input type="file" id="backupInput" accept=".json,application/json,application/octet-stream">
+            <span>백업 불러오기</span>
+          </label>
+          <button class="btn ghost sm" id="backupUndo" type="button" hidden>불러오기 되돌리기</button>
+        </div>
+      </div>
+
       <div class="loaders">
         <div class="loader-group">
           <p class="loader-cap">샘플 불러오기</p>
@@ -344,11 +395,23 @@
       <span class="brand-mark sm" aria-hidden="true"><i></i></span>
       <b>세무패스</b>
       <span>기장 대신, 결산 한 번.</span>
+      <span class="foot-ver">v1.0</span>
     </div>
-    <p class="foot-note">
-      이 화면의 계산은 모두 브라우저 안에서만 이루어지며, 어떤 거래 내역도 서버로 전송되지 않습니다.
-      세무 신고의 최종 판단과 책임은 세무사(또는 신고자)에게 있습니다. 샘플 데이터는 가상입니다.
-    </p>
+    <div class="foot-notes">
+      <p class="foot-note"><b>개인정보</b>
+        통장·카드·세금계산서 내역은 이 브라우저 안에서만 처리되며, 파일도 작업 내용도 외부 서버로 전송되지 않습니다.
+        작업 내용은 이 브라우저의 저장소(localStorage)에만 남고, 상단 <b>작업 비우기</b>로 언제든 지울 수 있습니다.
+        백업 파일(.json)은 사업자가 직접 보관하며, 세무패스는 그 파일에 접근하지 않습니다.
+      </p>
+      <p class="foot-note"><b>세무 대리의 경계</b>
+        세무패스는 장부 정리·검산 도구이며, 세무사법상 세무 상담이나 신고 대리에 해당하는 업무를 하지 않습니다.
+        신고서 작성·제출과 최종 세무 판단·책임은 사업자 본인 또는 선임 세무사에게 있습니다.
+      </p>
+      <p class="foot-note"><b>계산 결과</b>
+        계정 분류·부가세 공제·절감액은 실무 관행을 단순화한 예상치입니다. 신고 전 세무사 확인을 권합니다.
+        화면의 예시(샘플) 자료는 모두 가상으로 만든 것입니다.
+      </p>
+    </div>
   </footer>
 </main>
 
@@ -376,9 +439,9 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="vendor/xlsx.full.min.js"></script>
-<script src="data.js"></script>
-<script src="fileio.js"></script>
-<script src="app.js"></script>
+<script src="vendor/xlsx.full.min.js?v=1.0.0"></script>
+<script src="data.js?v=1.0.0"></script>
+<script src="fileio.js?v=1.0.0"></script>
+<script src="app.js?v=1.0.0"></script>
 </body>
 </html>

@@ -98,7 +98,13 @@ img,svg{display:block}
 .brand-mark.sm{width:20px;height:20px;border-radius:6px}
 .brand-name{font-weight:800;font-size:18px;letter-spacing:-.03em}
 .brand-sub{font-size:9.5px;letter-spacing:.18em;color:var(--sub-2);font-weight:700}
+.brand-ver{
+  font-size:10px;font-weight:750;color:var(--accent-ink);
+  background:var(--accent-soft);border:1px solid var(--accent-line);
+  border-radius:5px;padding:1px 5px;align-self:center;letter-spacing:.02em;
+}
 .top-actions{display:flex;align-items:center;gap:10px}
+.pv-short{display:none}
 .privacy{
   display:inline-flex;align-items:center;gap:6px;
   font-size:12.5px;font-weight:600;color:var(--accent-ink);
@@ -124,6 +130,7 @@ body[data-mode="corporate"] .privacy{color:var(--accent-ink)}
 .btn.ghost{background:transparent;color:var(--text);border-color:var(--line-2)}
 .btn.ghost:hover{background:rgba(14,26,22,.045);border-color:var(--sub-2)}
 .btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn[hidden]{display:none}
 .btn.is-armed{background:var(--danger);color:#fff;border-color:var(--danger)}
 .link{
   background:none;border:0;padding:0;font-size:12.5px;font-weight:700;color:var(--accent);
@@ -225,6 +232,21 @@ body[data-mode="corporate"] .privacy{color:var(--accent-ink)}
 .sum-item.hot b{color:var(--warn)}
 .sum-item:first-child b{color:var(--accent-ink)}
 
+/* ── 신뢰 안내 ─────────────────────────────────────────────── */
+.trust{margin-top:14px}
+.trust-in{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;
+  border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#fbfcfa;
+}
+.trust li{padding:13px 18px;border-left:1px solid var(--line);min-width:0;display:grid;gap:2px}
+.trust li:first-child{border-left:0}
+.trust-k{
+  font-size:10.5px;font-weight:800;letter-spacing:.04em;color:var(--accent-ink);
+  text-transform:uppercase;
+}
+.trust b{font-size:13.5px;font-weight:750;letter-spacing:-.01em}
+.trust em{font-style:normal;font-size:11.5px;color:var(--sub);line-height:1.45}
+
 /* ── 01 시뮬레이터 ────────────────────────────────────────── */
 .sim-grid{display:grid;grid-template-columns:.86fr 1.14fr;gap:20px;align-items:stretch}
 .sim-form{padding:22px;display:flex;flex-direction:column;gap:16px}
@@ -290,6 +312,33 @@ body[data-mode="corporate"] .privacy{color:var(--accent-ink)}
 
 /* ── 02 자료 ──────────────────────────────────────────────── */
 .ledger-card{padding:0;overflow:hidden}
+
+/* 작업 백업 — 저장·불러오기 */
+.backup-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding:14px 22px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#fbfdfa,#f6f9f5);
+}
+.bkp-copy{display:flex;gap:11px;align-items:flex-start;min-width:0;flex:1 1 420px}
+.bkp-ico{
+  width:27px;height:27px;border-radius:8px;flex:none;display:grid;place-items:center;
+  background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent-ink);
+}
+.bkp-copy b{display:block;font-size:13.5px;letter-spacing:-.01em}
+.bkp-copy b em{font-style:normal;font-size:11px;font-weight:650;color:var(--sub-2);margin-left:7px}
+.bkp-copy p{font-size:12px;color:var(--sub);margin-top:3px;line-height:1.5}
+.bkp-copy code{
+  font-family:var(--mono);font-size:11px;background:#fff;border:1px solid var(--line);
+  border-radius:4px;padding:0 4px;
+}
+.bkp-status{color:var(--sub-2) !important;font-size:11.5px !important;margin-top:5px !important}
+.bkp-status.is-ok{color:var(--accent-ink) !important;font-weight:650}
+.bkp-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bkp-file{position:relative;overflow:hidden}
+.bkp-file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.bkp-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.bkp-undo{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-soft)}
+
 .loaders{display:grid;grid-template-columns:1.05fr .95fr;gap:0;border-bottom:1px solid var(--line)}
 .loader-group{padding:20px 22px}
 .loader-group.upload{border-left:1px solid var(--line);background:#fafbf9}
@@ -517,7 +566,10 @@ body[data-mode="corporate"] .privacy{color:var(--accent-ink)}
 .foot-brand{display:flex;align-items:center;gap:8px;font-size:14px}
 .foot-brand b{font-weight:800;letter-spacing:-.02em}
 .foot-brand span{color:var(--sub-2);font-size:12.5px}
-.foot-note{font-size:11.5px;color:var(--sub-2);line-height:1.65;max-width:70em}
+.foot-ver{font-size:10.5px;font-weight:750;color:var(--sub);border:1px solid var(--line-2);border-radius:5px;padding:1px 5px}
+.foot-notes{display:grid;gap:6px;max-width:76em}
+.foot-note{font-size:11.5px;color:var(--sub-2);line-height:1.65}
+.foot-note b{color:var(--sub);font-weight:750;margin-right:5px}
 
 /* ── 모바일 독 ────────────────────────────────────────────── */
 .dock{
@@ -640,7 +692,17 @@ body.report-open{overflow:hidden}
   .fchip{font-size:11.5px;padding:5px 7px;gap:4px}
   .fchip b{font-size:10px;padding:1px 4px}
   .brand-sub{display:none}
+  .brand-ver{font-size:9.5px}
+  .pv-full{display:none}
+  .pv-short{display:inline}
   .privacy{font-size:11.5px;padding:5px 9px}
+  .backup-bar{padding:13px 16px;gap:10px}
+  .bkp-copy{flex:1 1 100%}
+  .bkp-actions{width:100%}
+  .bkp-actions .btn{flex:1}
+  .trust-in{grid-template-columns:1fr}
+  .trust li{border-left:0;border-top:1px solid var(--line);padding:11px 15px}
+  .trust li:first-child{border-top:0}
   .hero{padding:30px 0 26px}
   .hero h1{font-size:clamp(28px,8vw,36px);letter-spacing:-.04em}
   .lede{font-size:15px}
