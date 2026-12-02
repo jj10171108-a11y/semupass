@@ -771,7 +771,7 @@ function bizCols(cells, docKind) {
   const sellerAt = cells.findIndex(h => h.startsWith('공급자') && /번호$/.test(h));
   let partner = -1;
   if (buyerAt >= 0 || sellerAt >= 0) {
-    const start = (docKind === 'sales' || docKind == null ? buyerAt : sellerAt);
+    const start = (docKind === 'sales' ? buyerAt : sellerAt);
     const from = start >= 0 ? start : Math.max(buyerAt, sellerAt);
     for (let i = from + 1; i < cells.length; i++) {
       if (/^(상호|상호명|법인명|업체명)$/.test(cells[i])) { partner = i; break; }
