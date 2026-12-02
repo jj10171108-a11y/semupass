@@ -175,7 +175,7 @@ LD_LIBRARY_PATH=/workspace/.libs/usr/lib/x86_64-linux-gnu:/workspace/.libs/root/
 PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers python3 tools/e2e.py
 ```
 
-- **460/460 통과**, 콘솔 에러 0, 페이지 예외 0, 외부 요청 0 (실물 우리은행 `.xlsx`·홈택스 `.xls`, 다중 파일 동시 업로드, 확인 카드 보기 급여·인건비 포함 11개, 수정세금계산서 음수 차감 31개, 작업 백업 저장→비우기→복원 47개, 정산 엑셀 4시트 38개)
+- **464/464 통과**, 콘솔 에러 0, 페이지 예외 0, 외부 요청 0 (실물 우리은행 `.xlsx`·홈택스 `.xls`, 다중 파일 동시 업로드, 확인 카드 보기 급여·인건비 포함 11개, 수정세금계산서 음수 차감 31개, 작업 백업 저장→비우기→복원 51개, 정산 엑셀 4시트 38개)
 - 결과: `test-output/e2e-run.log`, `test-output/e2e-results.json`, 내려받은 산출물 `test-output/downloads/`
 - 스크린샷: `screenshots/` (데스크톱 1280×800 / 모바일 390×844), 상세는 `TEST-REPORT.md`
 
