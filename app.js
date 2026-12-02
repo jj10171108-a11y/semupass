@@ -16,11 +16,18 @@ const state = {
     personal: Object.assign({}, FEE_DEFAULTS.personal),
     corporate: Object.assign({}, FEE_DEFAULTS.corporate)
   },
-  filter: { personal: 'all', corporate: 'all' }
+  filter: { personal: 'all', corporate: 'all' },
+  /* 홈택스 매입·매출(세금계산서·사업용 카드) — 통장 자료와 별도 보관, 모드별 분리 */
+  biz: { personal: emptyBizBook(), corporate: emptyBizBook() },
+  bizMonth: { personal: 'all', corporate: 'all' },
+  bizOpen: false
 };
 
 function emptyBook() {
   return { loaded: false, meta: null, rows: [], answers: {} };
+}
+function emptyBizBook() {
+  return { loaded: false, meta: null, rows: [], overrides: {} };
 }
 
 const $ = sel => document.querySelector(sel);
@@ -142,6 +149,7 @@ function renderChrome() {
   renderSim();
   renderSummary();
   renderLedger();
+  renderBiz();
   renderQueue();
   renderExport();
   renderDock();
@@ -314,7 +322,7 @@ function renderQueue() {
     $('#queueList').innerHTML = `<div class="alldone">
       <div class="alldone-mark" aria-hidden="true">✓</div>
       <p class="alldone-title">확인할 항목이 없습니다</p>
-      <p class="alldone-sub">모두 자동으로 분류됐습니다. 4번에서 바로 내려받으세요.</p></div>`;
+      <p class="alldone-sub">모두 자동으로 분류됐습니다. 5번에서 바로 내려받으세요.</p></div>`;
     return;
   }
 
@@ -381,29 +389,36 @@ function renderExport() {
   $('#expWarn').hidden = !(p.total && p.need);
 
   const disabled = !book.loaded;
+  const bizLoaded = !!state.biz[m].loaded;
+  const monthly = { key: 'monthly', title: '월별 매입·매출 요약 CSV', sub: '부가세 차액 · 카테고리 비중', icon: 'csv', needsBiz: true };
   const files = isCorp
     ? [
         { key: 'journal', title: '분개장 CSV', sub: '더존·세무사랑 호환 · UTF-8 BOM', icon: 'csv', primary: true },
         { key: 'mapping', title: '계정과목 매핑표', sub: '코드·과목명·유형 대조표', icon: 'csv' },
+        monthly,
         { key: 'report', title: '결산조정 의뢰 리포트', sub: '가지급금·불공제·미확인 체크', icon: 'doc', primary: true }
       ]
     : [
         { key: 'book', title: '간편장부 요약 CSV', sub: '국세청 간편장부 열 구성 · 수입/경비', icon: 'csv', primary: true },
         { key: 'excluded', title: '가사경비 제외 내역', sub: '생활비로 뺀 항목과 합계', icon: 'csv' },
+        monthly,
         { key: 'report', title: '부가세·종소세 신고 요약', sub: '매입세액·증빙·신고 일정', icon: 'doc', primary: true }
       ];
 
-  $('#expFiles').innerHTML = files.map(f => `
+  $('#expFiles').innerHTML = files.map(f => {
+    const off = f.needsBiz ? !bizLoaded : disabled;
+    return `
     <div class="file ${f.primary ? 'primary' : ''}">
       <span class="file-ico ${f.icon}" aria-hidden="true"></span>
       <span class="file-txt"><b>${esc(f.title)}</b><em>${esc(f.sub)}</em></span>
       <span class="file-act">
         ${f.key === 'report'
-          ? `<button class="btn ghost sm" data-preview ${disabled ? 'disabled' : ''}>미리보기</button>
-             <button class="btn dark sm" data-download="report" ${disabled ? 'disabled' : ''}>HTML 저장</button>`
-          : `<button class="btn ${f.primary ? 'dark' : 'ghost'} sm" data-download="${f.key}" ${disabled ? 'disabled' : ''}>내려받기</button>`}
+          ? `<button class="btn ghost sm" data-preview ${off ? 'disabled' : ''}>미리보기</button>
+             <button class="btn dark sm" data-download="report" ${off ? 'disabled' : ''}>HTML 저장</button>`
+          : `<button class="btn ${f.primary ? 'dark' : 'ghost'} sm" data-download="${f.key}" ${off ? 'disabled' : ''}>내려받기</button>`}
       </span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   $('#expCheck').innerHTML = (isCorp ? [
     '전표 단위 복식부기 분개 (차변=대변 자동 검증)',
@@ -434,6 +449,419 @@ function renderDock() {
   $('#dockText').textContent = p.need ? `확인 ${p.need}건 남음` : '정리 완료';
   $('#dockPct').textContent = p.pct + '%';
   $('#dockBar').style.width = p.pct + '%';
+}
+
+/* ══════════════════════════════════════════════════════════
+ * 홈택스 매입·매출 — 월별 요약 · 카테고리 집계
+ * 전자세금계산서 / 사업용 카드 / 현금영수증 CSV를 브라우저에서만 파싱합니다.
+ * ══════════════════════════════════════════════════════════ */
+function bizRowCat(mode, row) {
+  const ov = state.biz[mode].overrides[row.id];
+  if (ov && bizCatDef(mode, ov)) return ov;
+  return bizCatDef(mode, row.cat) ? row.cat : bizDefaultCat(mode, row.kind);
+}
+
+function bizMonthOf(row) {
+  const m = String(row.d || '').match(/^(\d{4})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}` : '';
+}
+
+function bizMonths(mode) {
+  const set = new Set();
+  state.biz[mode].rows.forEach(r => { const m = bizMonthOf(r); if (m) set.add(m); });
+  return Array.from(set).sort();
+}
+
+function bizTotals(mode, month) {
+  const rows = state.biz[mode].rows.filter(r => !month || month === 'all' || bizMonthOf(r) === month);
+  const t = { salesCount: 0, salesSupply: 0, salesVat: 0, purchaseCount: 0, purchaseSupply: 0, purchaseVat: 0, count: rows.length };
+  rows.forEach(r => {
+    if (r.kind === 'sales') {
+      t.salesCount++; t.salesSupply += r.supply; t.salesVat += r.vat;
+    } else {
+      t.purchaseCount++; t.purchaseSupply += r.supply; t.purchaseVat += r.vat;
+    }
+  });
+  t.vatDiff = t.salesVat - t.purchaseVat;
+  t.margin = t.salesSupply - t.purchaseSupply;
+  t.marginPct = t.salesSupply ? t.margin / t.salesSupply : 0;
+  return t;
+}
+
+function bizMonthly(mode) {
+  return bizMonths(mode).map(month => Object.assign({ month }, bizTotals(mode, month)));
+}
+
+/* 카테고리별 집계 — 매출/매입을 따로 묶고, 비중은 같은 방향 합계 대비 */
+function bizCatSummary(mode, month) {
+  const rows = state.biz[mode].rows.filter(r => !month || month === 'all' || bizMonthOf(r) === month);
+  const out = { sales: [], purchase: [], salesTotal: 0, purchaseTotal: 0 };
+  ['sales', 'purchase'].forEach(kind => {
+    const map = new Map();
+    rows.filter(r => r.kind === kind).forEach(r => {
+      const key = bizRowCat(mode, r);
+      const def = bizCatDef(mode, key) || { label: '기타', vat: 'none', acct: '999' };
+      if (!map.has(key)) map.set(key, { key, label: def.label, vat: def.vat, acct: def.acct, count: 0, supply: 0, vat: 0, total: 0 });
+      const c = map.get(key);
+      c.count++; c.supply += r.supply; c.vat += r.vat; c.total += r.supply + r.vat;
+    });
+    const list = Array.from(map.values()).sort((a, b) => b.total - a.total);
+    const sum = list.reduce((a, c) => a + c.total, 0);
+    list.forEach(c => { c.share = sum ? c.total / sum : 0; });
+    out[kind] = list;
+    out[kind + 'Total'] = sum;
+  });
+  return out;
+}
+
+function bizMonthLabel(month) {
+  return month === 'all' ? '전체 기간' : periodLabel(month);
+}
+
+function bizPct(v) {
+  return (Math.round(v * 1000) / 10).toFixed(1) + '%';
+}
+
+/* ── 매입·매출 집계: 화면 ─────────────────────────────────── */
+function bizCatOptions(mode, kind, current) {
+  const list = BIZ_CATEGORIES[mode][kind] || [];
+  return list.map(c => `<option value="${esc(c.key)}"${c.key === current ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
+}
+
+function bizCatTag(def) {
+  if (!def || def.vat !== 'non') return '';
+  return '<i class="mini warn">불공제</i>';
+}
+
+function renderBiz() {
+  const m = state.mode;
+  const book = state.biz[m];
+  const body = $('#bizBody');
+  if (!body) return;
+  const dl = $('#bizDownload');
+  if (dl) dl.disabled = !book.loaded;
+
+  const months = bizMonths(m);
+  if (state.bizMonth[m] !== 'all' && !months.includes(state.bizMonth[m])) state.bizMonth[m] = 'all';
+  const month = state.bizMonth[m];
+
+  const stateEl = $('#bizState');
+  if (stateEl) {
+    stateEl.textContent = book.loaded
+      ? `${book.rows.length}건 · ${months.length}개월`
+      : '샘플로 먼저 확인';
+  }
+
+  if (!book.loaded) {
+    body.innerHTML = `
+      <div class="empty biz-empty">
+        <p class="empty-title">3개월 치 샘플로 월별 부가세 차액부터 보세요</p>
+        <p class="empty-sub">홈택스에서 내려받은 전자세금계산서(매출·매입)와 사업용 카드·현금영수증 CSV를 그대로 넣으면 됩니다. 파일은 이 브라우저를 떠나지 않습니다.</p>
+      </div>`;
+    return;
+  }
+
+  const t = bizTotals(m, month);
+  const monthlies = bizMonthly(m);
+  const cats = bizCatSummary(m, month);
+  const meta = book.meta || {};
+  const range = months.length ? `${months[0]} ~ ${months[months.length - 1]}` : '—';
+
+  const kpi = [
+    { label: '매출 공급가', value: won(t.salesSupply), sub: `${t.salesCount}건 · 세액 ${won(t.salesVat)}`, hot: false },
+    { label: '매입 공급가', value: won(t.purchaseSupply), sub: `${t.purchaseCount}건 · 세액 ${won(t.purchaseVat)}`, hot: false },
+    { label: '예상 부가세 차액', value: won(t.vatDiff), sub: t.vatDiff < 0 ? '환급 예상 (매출세액 − 매입세액)' : '납부 예상 (매출세액 − 매입세액)', tone: t.vatDiff < 0 ? 'refund' : 'pay' },
+    { label: '월 차익', value: won(t.margin), sub: `매출 − 매입 공급가 · 이익률 ${bizPct(t.marginPct)}`, tone: t.margin < 0 ? 'neg' : '' }
+  ];
+
+  const monthRow = r => `
+    <div class="bt-row${r.month === month ? ' is-on' : ''}${r.month === 'total' ? ' total' : ''}" role="row" tabindex="0" data-biz-month="${esc(r.month)}" aria-label="${esc(bizMonthLabel(r.month))} 집계 보기">
+      <span class="c-month" role="cell"><b>${esc(r.month === 'total' ? '합계' : r.month)}</b><em>${esc(r.month === 'total' ? bizMonthLabel(month) : Number(r.month.slice(5, 7)) + '월')}</em></span>
+      <span class="n" role="cell" data-l="매출 공급가">${esc(won(r.salesSupply))}<em>${r.salesCount}건</em></span>
+      <span class="n" role="cell" data-l="매출 세액">${esc(won(r.salesVat))}</span>
+      <span class="n" role="cell" data-l="매입 공급가">${esc(won(r.purchaseSupply))}<em>${r.purchaseCount}건</em></span>
+      <span class="n" role="cell" data-l="매입 세액">${esc(won(r.purchaseVat))}</span>
+      <span class="n ${r.vatDiff < 0 ? 'refund' : 'pay'}" role="cell" data-l="예상 부가세 차액">${esc(won(r.vatDiff))}</span>
+      <span class="n" role="cell" data-l="월 차익">${esc(won(r.margin))}</span>
+    </div>`;
+
+  const catBlock = (kind, title) => {
+    const list = cats[kind];
+    const total = cats[kind + 'Total'];
+    const head = `
+      <div class="bt-head" role="row">
+        <span role="columnheader">${title}</span>
+        <span class="n" role="columnheader">건수</span>
+        <span class="n" role="columnheader">공급가액</span>
+        <span class="n" role="columnheader">세액</span>
+        <span class="n" role="columnheader">합계</span>
+        <span class="n" role="columnheader">비중</span>
+      </div>`;
+    const rows = list.length ? list.map(c => `
+      <div class="bt-row" role="row">
+        <span class="c-cat" role="cell" data-l="${title}"><b>${esc(c.label)}</b>${bizCatTag(c)}<em>${esc(c.acct === '999' ? '계정 확인 필요' : c.acct + ' ' + acct(c.acct).name)}</em></span>
+        <span class="n" role="cell" data-l="건수">${c.count}건</span>
+        <span class="n" role="cell" data-l="공급가액">${esc(won(c.supply))}</span>
+        <span class="n" role="cell" data-l="세액">${esc(won(c.vat))}</span>
+        <span class="n" role="cell" data-l="합계">${esc(won(c.total))}</span>
+        <span class="n share" role="cell" data-l="비중">${bizPct(c.share)}</span>
+      </div>`).join('')
+      : `<div class="bt-row empty-row"><span class="muted">이 기간에 해당하는 ${title}이 없습니다</span></div>`;
+    return `<div class="bt cat" role="table" aria-label="${title} 집계">${head}${rows}
+      <div class="bt-row sub" role="row">
+        <span role="cell">${title} 소계</span>
+        <span class="n" role="cell" data-l="건수">${list.reduce((a, c) => a + c.count, 0)}건</span>
+        <span class="n" role="cell" data-l="공급가액">${esc(won(list.reduce((a, c) => a + c.supply, 0)))}</span>
+        <span class="n" role="cell" data-l="세액">${esc(won(list.reduce((a, c) => a + c.vat, 0)))}</span>
+        <span class="n" role="cell" data-l="합계">${esc(won(total))}</span>
+        <span class="n share" role="cell" data-l="비중">${total ? '100.0%' : '—'}</span>
+      </div>
+    </div>`;
+  };
+
+  const detailRows = book.rows.slice().sort((a, b) => String(b.d).localeCompare(String(a.d)) || String(a.id).localeCompare(String(b.id)));
+  const detail = detailRows.map(r => `
+    <div class="bd-row" data-biz-row="${esc(r.id)}">
+      <span class="bd-date">${esc(r.d)}</span>
+      <span class="bd-kind ${r.kind}">${r.kind === 'sales' ? '매출' : '매입'}</span>
+      <span class="bd-name"><b>${esc(r.p)}</b><em>${esc(r.i || '—')} · ${esc(r.src)}</em></span>
+      <span class="bd-amt num">${esc(won(r.supply + r.vat))}</span>
+      <select class="bd-sel" data-cat-row="${esc(r.id)}" aria-label="${esc(r.p)} 카테고리">
+        ${bizCatOptions(m, r.kind, bizRowCat(m, r))}
+      </select>
+    </div>`).join('');
+
+  body.innerHTML = `
+    <div class="biz-meta">
+      <span class="meta-strong">${esc(meta.company || (m === 'corporate' ? '내 법인' : '내 사업'))}</span>
+      <span class="dot"></span><span>${esc(range)}</span>
+      <span class="dot"></span><span>${esc(meta.label || '올린 자료')}</span>
+      ${meta.note ? `<span class="biz-meta-note">${esc(meta.note)}</span>` : ''}
+    </div>
+
+    <div class="biz-kpis">
+      ${kpi.map(k => `<div class="bk ${k.tone || ''}"><span>${esc(k.label)}</span><b>${esc(k.value)}</b><em>${esc(k.sub)}</em></div>`).join('')}
+    </div>
+
+    <div class="biz-scope">집계 기준 <b>${esc(bizMonthLabel(month))}</b> · 월별 표에서 달을 누르면 그 달 기준으로 바뀝니다</div>
+
+    <div class="bt-wrap">
+      <div class="bt-title"><h3>월별 요약</h3><p>예상 부가세 차액 = 매출세액 − 매입세액 (음수는 환급)</p></div>
+      <div class="bt monthly" role="table" aria-label="월별 매입·매출 요약">
+        <div class="bt-head" role="row">
+          <span role="columnheader">월</span>
+          <span class="n" role="columnheader">매출 공급가</span>
+          <span class="n" role="columnheader">매출 세액</span>
+          <span class="n" role="columnheader">매입 공급가</span>
+          <span class="n" role="columnheader">매입 세액</span>
+          <span class="n" role="columnheader">예상 부가세 차액</span>
+          <span class="n" role="columnheader">월 차익</span>
+        </div>
+        ${monthlies.map(monthRow).join('')}
+        ${monthRow(Object.assign({ month: 'total' }, t))}
+      </div>
+    </div>
+
+    <div class="bt-wrap">
+      <div class="bt-title cat-head">
+        <div><h3>카테고리별 집계</h3><p>거래처·품목 키워드로 자동 배정 · 비중은 같은 방향 합계 기준</p></div>
+        <label class="sel biz-monthsel"><span>기준 월</span>
+          <select id="bizCatMonth" aria-label="카테고리 집계 기준 월">
+            <option value="all"${month === 'all' ? ' selected' : ''}>전체 기간</option>
+            ${months.map(mo => `<option value="${esc(mo)}"${mo === month ? ' selected' : ''}>${esc(periodLabel(mo))}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      ${catBlock('sales', '매출 카테고리')}
+      ${catBlock('purchase', '매입 카테고리')}
+    </div>
+
+    <details class="biz-detail" id="bizDetailBox"${state.bizOpen ? ' open' : ''}>
+      <summary><span>거래별 카테고리</span><b id="bizDetailCount">${book.rows.length}건</b><em>드롭다운을 바꾸면 집계가 바로 다시 계산됩니다</em></summary>
+      <div class="bd-list" id="bizDetail">${detail}</div>
+    </details>`;
+
+  const box = $('#bizDetailBox');
+  if (box) box.addEventListener('toggle', () => { state.bizOpen = box.open; });
+}
+
+/* ── 매입·매출: 샘플 · 업로드 · 내려받기 ───────────────────── */
+function loadBizSample(mode) {
+  const s = BIZ_SAMPLES[mode];
+  state.biz[mode] = {
+    loaded: true,
+    meta: { company: s.company, owner: s.owner, period: s.period, label: s.label, note: s.note, source: 'sample' },
+    rows: s.rows.map((r, i) => ({
+      id: `b_${mode}_${Date.now()}_${i}`,
+      d: r.d, kind: r.k, src: r.src, p: r.p, i: r.i,
+      supply: r.supply, vat: r.vat,
+      cat: guessBizCat(mode, r.k, r.p, r.i)
+    })),
+    overrides: {}
+  };
+  state.bizMonth[mode] = 'all';
+  if (state.mode !== mode) state.mode = mode;
+  persist();
+  renderChrome();
+  toast(`${s.label}을 불러왔습니다 · ${s.rows.length}건`);
+  const sec = document.getElementById('biz');
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* CSV/TSV 파서 — 홈택스 세금계산서·카드·현금영수증 내보내기 형식 */
+function parseBizTable(text, mode, forcedKind) {
+  const src = String(text || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+  const lines = src.split('\n').filter(l => l.trim() !== '');
+  if (lines.length < 2) return { error: '행이 2줄 이상이어야 합니다' };
+
+  const H = v => String(v == null ? '' : v)
+    .replace(/^\ufeff/, '').replace(/["'\s()\[\]\/·:]/g, '').replace(/원$/, '').toLowerCase();
+  const delimOf = l => {
+    const t = l.split('\t').length;
+    const c = splitLine(l, ',').length;
+    return t >= c ? '\t' : ',';
+  };
+  const delim = delimOf(lines[0]);
+  const cellsOf = l => delim === '\t' ? l.split('\t').map(s => s.trim()) : splitLine(l, ',').map(s => s.trim());
+
+  const HEAD_KEYS = ['공급가액', '세액', '부가세', '합계금액', '거래처명', '가맹점명', '작성일자', '승인일', '거래일', '품목명', '업종', '매출', '매입'];
+  let headIdx = -1;
+  for (let i = 0; i < Math.min(lines.length, 10); i++) {
+    const cells = cellsOf(lines[i]).map(H);
+    const hits = HEAD_KEYS.filter(k => cells.some(c => c.includes(H(k)))).length;
+    if (hits >= 2 && cells.length >= 3) { headIdx = i; break; }
+  }
+  if (headIdx < 0) return { error: '헤더(작성일자·거래처명·공급가액 등)를 찾지 못했습니다' };
+
+  const header = cellsOf(lines[headIdx]).map(H);
+  const find = (...names) => {
+    for (const n of names) {
+      const key = H(n);
+      const i = header.findIndex(h => h === key || h.includes(key));
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
+  const idx = {
+    date: find('작성일자', '작성일', '거래일자', '거래일', '승인일자', '승인일', '사용일자', '사용일', '발행일자', '일자', '날짜'),
+    kind: find('매출매입구분', '매입매출구분', '전자세금계산서종류', '세금계산서종류', '거래구분', '구분', '종류'),
+    partner: find('거래처명', '상호명', '상호', '가맹점명', '가맹점', '매출처', '매입처', '거래처', '사용처'),
+    item: find('품목명', '품목', '업종', '항목', '품명', '거래내용', '내용'),
+    supply: find('공급가액', '공급금액', '공급가격', '공급가'),
+    vat: find('부가세액', '세액', '부가세', 'vat'),
+    total: find('합계금액', '합계', '총액', '승인금액', '결제금액', '거래금액', '금액')
+  };
+  if (idx.date < 0) return { error: '작성일자·승인일 열을 찾지 못했습니다' };
+  if (idx.partner < 0 && idx.item < 0) return { error: '거래처명·가맹점명 열을 찾지 못했습니다' };
+  if (idx.supply < 0 && idx.total < 0) return { error: '공급가액·합계금액 열을 찾지 못했습니다' };
+
+  /* 문서 제목에 매출/매입이 있으면 기본 방향으로 사용 */
+  const head3 = lines.slice(0, Math.min(lines.length, 3)).join(' ');
+  const docKind = /매출/.test(head3) ? 'sales' : (/매입/.test(head3) ? 'purchase' : null);
+
+  const rows = [];
+  for (let li = headIdx + 1; li < lines.length; li++) {
+    const cells = cellsOf(lines[li]);
+    if (!cells || cells.length < 3) continue;
+    const p = (idx.partner >= 0 ? cells[idx.partner] : '').trim();
+    const item = (idx.item >= 0 ? cells[idx.item] : '').trim();
+    if (!p && !item) continue;
+    if (/^(합계|총계|소계|계$)/.test(p) || /^(합계|총계|소계)$/.test(item)) continue;
+
+    let supply = idx.supply >= 0 ? Math.abs(amount(cells[idx.supply])) : 0;
+    let vat = idx.vat >= 0 ? Math.abs(amount(cells[idx.vat])) : null;
+    let total = idx.total >= 0 ? Math.abs(amount(cells[idx.total])) : null;
+    if (!supply && total == null) continue;
+    if (supply && (vat == null || vat === 0) && total != null && total > supply) vat = total - supply;
+    if (supply && vat == null) vat = Math.round(supply * 0.1);
+    if (supply && total == null) total = supply + vat;
+    if (!supply && total != null) {
+      if (vat == null) vat = Math.round(total / 11);
+      supply = Math.max(0, total - vat);
+    }
+    if (!supply && !total) continue;
+
+    let kind = forcedKind || docKind || 'purchase';
+    if (idx.kind >= 0) {
+      const raw = String(cells[idx.kind] || '');
+      if (/매출|판매|수입/.test(raw)) kind = 'sales';
+      else if (/매입|구매|지출|카드|현금영수증/.test(raw)) kind = 'purchase';
+    }
+
+    const d = dateOf(normalizeTs(cells[idx.date]));
+    const cat = guessBizCat(mode, kind, p, item);
+    rows.push({
+      id: `b_${mode}_${Date.now()}_${rows.length}`,
+      d, kind, src: '올린 자료', p: p || item, i: item, supply: Math.round(supply), vat: Math.round(vat), cat
+    });
+  }
+  if (!rows.length) return { error: '읽을 수 있는 거래 행이 없습니다' };
+  return { rows };
+}
+
+function addBizRows(parsed, opts) {
+  const m = state.mode;
+  const book = state.biz[m];
+  if (!book.loaded) {
+    book.loaded = true;
+    book.meta = {
+      company: opts.name || (m === 'corporate' ? '내 법인' : '내 사업'),
+      owner: m === 'corporate' ? '대표' : '사업자',
+      period: '',
+      label: opts.label || '올린 자료', source: 'upload'
+    };
+  }
+  book.rows.push(...parsed.rows);
+  const ms = bizMonths(m);
+  book.meta.period = ms.length ? `${ms[0]} ~ ${ms[ms.length - 1]}` : '';
+  state.bizMonth[m] = 'all';
+  persist();
+  renderChrome();
+  toast(`${parsed.rows.length}건을 집계에 추가했습니다 · 총 ${book.rows.length}건`);
+  const sec = document.getElementById('biz');
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function bizFileBase(mode) {
+  return `세무패스_${mode === 'corporate' ? '법인' : '개인'}_월별매입매출_카테고리요약`;
+}
+
+function buildBizSummaryCsv(mode) {
+  const book = state.biz[mode];
+  const months = bizMonths(mode);
+  const sel = state.bizMonth[mode] || 'all';
+  const all = bizTotals(mode, 'all');
+  const rows = [
+    ['세무패스 월별 매입·매출 · 카테고리 요약'],
+    ['사업자 구분', mode === 'corporate' ? '법인사업자' : '개인사업자'],
+    ['상호', book.meta ? book.meta.company : ''],
+    ['집계 기간', months.length ? `${months[0]} ~ ${months[months.length - 1]}` : ''],
+    ['작성일', today()],
+    ['자료', book.meta ? book.meta.label : '올린 자료'],
+    [],
+    ['[월별 요약]'],
+    ['월', '매출 건수', '매출 공급가액', '매출 세액', '매입 건수', '매입 공급가액', '매입 세액', '예상 부가세 차액', '월 차익']
+  ];
+  bizMonthly(mode).forEach(r => rows.push([
+    r.month, r.salesCount, r.salesSupply, r.salesVat,
+    r.purchaseCount, r.purchaseSupply, r.purchaseVat, r.vatDiff, r.margin
+  ]));
+  rows.push(['합계', all.salesCount, all.salesSupply, all.salesVat, all.purchaseCount, all.purchaseSupply, all.purchaseVat, all.vatDiff, all.margin]);
+
+  const blocks = [['all', bizCatSummary(mode, 'all')]];
+  if (sel !== 'all') blocks.push([sel, bizCatSummary(mode, sel)]);
+  blocks.forEach(([scope, cats]) => {
+    rows.push([]);
+    rows.push([`[카테고리 요약 — ${bizMonthLabel(scope)}]`]);
+    rows.push(['구분', '카테고리', '건수', '공급가액', '세액', '합계', '비중(%)']);
+    [['매출', 'sales'], ['매입', 'purchase']].forEach(([label, kind]) => {
+      cats[kind].forEach(c => rows.push([label, c.label, c.count, c.supply, c.vat, c.total, bizPct(c.share).replace('%', '')]));
+      rows.push([`${label} 합계`, '', cats[kind].reduce((a, c) => a + c.count, 0),
+        cats[kind].reduce((a, c) => a + c.supply, 0), cats[kind].reduce((a, c) => a + c.vat, 0),
+        cats[kind + 'Total'], cats[kind + 'Total'] ? '100.0' : '0']);
+    });
+  });
+  return '\ufeff' + csvText(rows);
 }
 
 /* ── 이벤트: 모드 ─────────────────────────────────────────── */
@@ -996,7 +1424,8 @@ function closeReport() {
 function persist() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      mode: state.mode, data: state.data, settings: state.settings, filter: state.filter
+      mode: state.mode, data: state.data, settings: state.settings, filter: state.filter,
+      biz: state.biz, bizMonth: state.bizMonth
     }));
   } catch (e) { /* 저장 실패는 조용히 무시 (사생활 모드 등) */ }
 }
@@ -1011,6 +1440,8 @@ function restore() {
       if (s.data[m]) state.data[m] = Object.assign(emptyBook(), s.data[m]);
       if (s.settings && s.settings[m]) state.settings[m] = Object.assign({}, FEE_DEFAULTS[m], s.settings[m]);
       if (s.filter && s.filter[m]) state.filter[m] = s.filter[m];
+      if (s.biz && s.biz[m]) state.biz[m] = Object.assign(emptyBizBook(), s.biz[m]);
+      if (s.bizMonth && s.bizMonth[m]) state.bizMonth[m] = s.bizMonth[m];
     });
   } catch (e) { /* 손상된 저장값은 무시 */ }
 }
@@ -1046,6 +1477,29 @@ function init() {
   // 모드 전환
   $$('.mode-btn').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
+  /* ── 화면 이동 탭 (스크롤 위치에 따라 활성 표시) ─────────── */
+  const navLinks = $$('.navchip');
+  const secIds = ['sim', 'ledger', 'biz', 'queue', 'export'];
+  const syncNav = () => {
+    const y = window.scrollY + 150;
+    let current = '';
+    secIds.forEach(id => {
+      const el = document.getElementById(id);
+      if (el && el.offsetTop <= y) current = id;
+    });
+    navLinks.forEach(a => a.classList.toggle('is-on', a.getAttribute('href') === '#' + current));
+  };
+  navLinks.forEach(a => a.addEventListener('click', e => {
+    const id = (a.getAttribute('href') || '').replace('#', '');
+    const el = document.getElementById(id);
+    if (!el) return;
+    e.preventDefault();
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    navLinks.forEach(x => x.classList.toggle('is-on', x === a));
+  }));
+  window.addEventListener('scroll', syncNav, { passive: true });
+  syncNav();
+
   // 절감 계산 입력
   $('#simFields').addEventListener('input', e => {
     const el = e.target.closest('input[data-fee]');
@@ -1059,6 +1513,90 @@ function init() {
 
   // 샘플
   $$('[data-sample]').forEach(b => b.addEventListener('click', () => loadSample(b.dataset.sample)));
+
+  /* ── 매입·매출 집계 ────────────────────────────────────── */
+  $$('[data-biz-sample]').forEach(b => b.addEventListener('click', () => loadBizSample(b.dataset.bizSample)));
+
+  $('#bizFileInput').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('8MB 이하 파일만 읽습니다'); e.target.value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const forced = $('#bizKindSel').value === 'auto' ? null : $('#bizKindSel').value;
+      const parsed = parseBizTable(String(reader.result || ''), state.mode, forced);
+      if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
+      addBizRows(parsed, { name: f.name.replace(/\.[^.]+$/, ''), label: f.name });
+    };
+    reader.readAsText(f, 'utf-8');
+    e.target.value = '';
+  });
+
+  $('#bizPasteBtn').addEventListener('click', () => {
+    const text = $('#bizPasteArea').value;
+    if (!text.trim()) { toast('붙여넣은 내용이 없습니다'); return; }
+    const forced = $('#bizKindSel').value === 'auto' ? null : $('#bizKindSel').value;
+    const parsed = parseBizTable(text, state.mode, forced);
+    if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
+    addBizRows(parsed, { label: '붙여넣기 자료' });
+    $('#bizPasteArea').value = '';
+  });
+  $('#bizPasteToggle').addEventListener('click', () => {
+    const box = $('#bizPasteBox');
+    box.hidden = !box.hidden;
+    $('#bizPasteToggle').setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+    if (!box.hidden) $('#bizPasteArea').focus();
+  });
+
+  /* 월 선택 · 카테고리 변경 (본문은 다시 그려지므로 위임) */
+  $('#bizBody').addEventListener('click', e => {
+    const row = e.target.closest('[data-biz-month]');
+    if (!row) return;
+    const v = row.dataset.bizMonth === 'total' ? 'all' : row.dataset.bizMonth;
+    state.bizMonth[state.mode] = v;
+    persist();
+    renderBiz();
+  });
+  $('#bizBody').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest('[data-biz-month]');
+    if (!row) return;
+    e.preventDefault();
+    row.click();
+  });
+  $('#bizBody').addEventListener('change', e => {
+    const sel = e.target.closest('[data-cat-row]');
+    if (sel) {
+      const id = sel.dataset.catRow;
+      const book = state.biz[state.mode];
+      const row = book.rows.find(r => r.id === id);
+      if (!row) return;
+      const before = bizRowCat(state.mode, row);
+      const after = sel.value;
+      if (before === after) return;
+      book.overrides[id] = after;
+      persist();
+      renderBiz();
+      const next = document.querySelector(`[data-cat-row="${id}"]`);
+      if (next) next.focus({ preventScroll: true });
+      toast(`카테고리를 ‘${bizCatLabel(state.mode, after)}’(으)로 바꿨습니다 · 집계 갱신`);
+      return;
+    }
+    const mo = e.target.closest('#bizCatMonth');
+    if (mo) {
+      state.bizMonth[state.mode] = mo.value;
+      persist();
+      renderBiz();
+    }
+  });
+  $('#bizDownload').addEventListener('click', () => {
+    if (!state.biz[state.mode].loaded) { toast('먼저 매입·매출 자료를 불러오세요'); return; }
+    handleDownload('monthly');
+  });
+  $('#expFiles').addEventListener('click', e => {
+    const dl = e.target.closest('[data-download="monthly"]');
+    if (dl && dl.disabled) { toast('03에서 매입·매출 자료를 먼저 불러오세요'); }
+  });
 
   // 파일
   $('#fileInput').addEventListener('change', e => {
@@ -1152,6 +1690,8 @@ function init() {
     btn.textContent = '이번 달 비우기';
     btn.classList.remove('is-armed');
     state.data[state.mode] = emptyBook();
+    state.biz[state.mode] = emptyBizBook();
+    state.bizMonth[state.mode] = 'all';
     state.filter[state.mode] = 'all';
     persist();
     renderChrome();
@@ -1174,6 +1714,7 @@ function handleDownload(key) {
   if (key === 'book') return download(`${base}_간편장부.csv`, buildLedgerCsv(), 'text/csv;charset=utf-8');
   if (key === 'excluded') return download(`${base}_가사경비제외.csv`, buildExcludedCsv(), 'text/csv;charset=utf-8');
   if (key === 'report') return download(`${base}_${m === 'corporate' ? '결산조정패키지' : '신고요약'}.html`, reportHtml(m, true), 'text/html;charset=utf-8');
+  if (key === 'monthly') return download(`${bizFileBase(m)}.csv`, buildBizSummaryCsv(m), 'text/csv;charset=utf-8');
 }
 
 document.addEventListener('DOMContentLoaded', init);

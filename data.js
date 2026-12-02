@@ -443,3 +443,269 @@ function vatSplit(total) {
   const vat = Math.round(t / 11);
   return { supply: t - vat, vat, total: t };
 }
+
+/* ══════════════════════════════════════════════════════════════
+ * 7. 매입·매출 카테고리 — 개인·법인 완전 분리
+ *   개인: '사입·포장·플랫폼 수수료' 같은 셀러 언어, 가사경비 축
+ *   법인: '원재료·외주가공·운반·접대' 같은 제조/도소매 언어, 대표자 축
+ *   카테고리 → 계정과목 코드로 이어져 분개장·간편장부와 같은 기준을 씁니다.
+ * ══════════════════════════════════════════════════════════════ */
+const BIZ_CATEGORIES = {
+  personal: {
+    sales: [
+      { key: 'p_sales_goods',  label: '매출 · 상품·잡화',      acct: '401', vat: 'sales', note: '플랫폼 정산·소매 판매' },
+      { key: 'p_sales_whole',  label: '매출 · 단체·도매 납품', acct: '401', vat: 'sales', note: '사업자 거래처 납품' },
+      { key: 'p_sales_etc',    label: '매출 · 기타',           acct: '401', vat: 'sales', note: '분류 확인 필요' }
+    ],
+    purchase: [
+      { key: 'p_buy_goods',    label: '상품 사입',              acct: '451', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'p_packing',      label: '포장·부자재',            acct: '828', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'p_ad',           label: '광고선전비',             acct: '833', vat: 'deduct', note: '국내 광고 · 매입세액 공제' },
+      { key: 'p_ad_overseas',  label: '광고선전비 (해외결제)',  acct: '833', vat: 'none',   note: '매입세액 없음' },
+      { key: 'p_platform',     label: '플랫폼 판매수수료',      acct: '841', vat: 'deduct', note: '스마트스토어·쿠팡 수수료' },
+      { key: 'p_delivery',     label: '배송·택배',              acct: '823', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'p_rent',         label: '임차료',                 acct: '826', vat: 'deduct', note: '사업자 임대인 세금계산서' },
+      { key: 'p_telecom',      label: '통신비',                 acct: '815', vat: 'deduct', note: '사업용 회선' },
+      { key: 'p_vehicle',      label: '차량유지비',             acct: '822', vat: 'non',    note: '승용차 · 부가세 불공제' },
+      { key: 'p_office',       label: '사무용품·소모품',        acct: '837', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'p_meal',         label: '접대비',                 acct: '813', vat: 'deduct', note: '연간 한도 적용' },
+      { key: 'p_welfare',      label: '복리후생비',             acct: '811', vat: 'deduct', note: '직원 간식·복지' },
+      { key: 'p_utility',      label: '수도광열비',             acct: '834', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'p_insurance',    label: '보험료',                 acct: '851', vat: 'none',   note: '면세' },
+      { key: 'p_tax',          label: '세금과공과',             acct: '835', vat: 'none',   note: '면세·공과금' },
+      { key: 'p_fee',          label: '지급수수료',             acct: '841', vat: 'none',   note: '은행·기타 수수료' },
+      { key: 'p_other',        label: '기타 매입 (확인 필요)',  acct: '999', vat: 'none',   note: '카테고리를 지정하세요' }
+    ]
+  },
+  corporate: {
+    sales: [
+      { key: 'c_sales_goods',   label: '매출 · 제품·상품',   acct: '401', vat: 'sales', note: '플랫폼·거래처 판매' },
+      { key: 'c_sales_service', label: '매출 · 용역·인쇄물', acct: '401', vat: 'sales', note: '납품·도급' },
+      { key: 'c_sales_etc',     label: '매출 · 기타',        acct: '401', vat: 'sales', note: '분류 확인 필요' }
+    ],
+    purchase: [
+      { key: 'c_raw',          label: '원재료 매입',            acct: '451', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'c_goods',        label: '상품 매입',              acct: '451', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'c_outsourcing',  label: '외주가공비',             acct: '841', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'c_freight',      label: '운반비',                 acct: '823', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'c_ad',           label: '광고선전비',             acct: '833', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'c_rent',         label: '임차료',                 acct: '826', vat: 'deduct', note: '사업자 임대인 세금계산서' },
+      { key: 'c_telecom',      label: '통신비',                 acct: '815', vat: 'deduct', note: '업무용 회선' },
+      { key: 'c_vehicle',      label: '차량유지비',             acct: '822', vat: 'non',    note: '업무용 승용차 · 불공제' },
+      { key: 'c_meal',         label: '접대비',                 acct: '813', vat: 'deduct', note: '연간 한도 적용' },
+      { key: 'c_gift',         label: '선물·접대비',            acct: '813', vat: 'deduct', note: '거래처 명시 필요' },
+      { key: 'c_welfare',      label: '복리후생비',             acct: '811', vat: 'deduct', note: '직원 복지' },
+      { key: 'c_supplies',     label: '사무용품비',             acct: '837', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'c_utility',      label: '수도광열비',             acct: '834', vat: 'deduct', note: '매입세액 공제' },
+      { key: 'c_insurance',    label: '보험료',                 acct: '851', vat: 'none',   note: '4대보험·면세' },
+      { key: 'c_tax',          label: '세금과공과',             acct: '835', vat: 'none',   note: '면세·공과금' },
+      { key: 'c_fee',          label: '지급수수료',             acct: '841', vat: 'none',   note: '구독·수수료' },
+      { key: 'c_other',        label: '기타 매입 (확인 필요)',  acct: '999', vat: 'none',   note: '카테고리를 지정하세요' }
+    ]
+  }
+};
+
+/* 카테고리 키 → 정의 (모드 안에서만 조회) */
+function bizCatDef(mode, key) {
+  const set = BIZ_CATEGORIES[mode];
+  if (!set) return null;
+  for (const dir of ['sales', 'purchase']) {
+    const hit = set[dir].find(c => c.key === key);
+    if (hit) return Object.assign({ dir }, hit);
+  }
+  return null;
+}
+function bizCatLabel(mode, key) {
+  const d = bizCatDef(mode, key);
+  return d ? d.label : '기타';
+}
+
+/* ── 8. 거래처·품목 키워드 자동 분류 (모드별, 위에서 먼저 맞는 규칙) ──
+ * 확실한 키워드만 자동. 애매하면 '기타(확인 필요)'로 남기고 사용자가 드롭다운으로 고칩니다.
+ */
+const BIZ_RULES = {
+  personal: {
+    sales: [
+      { re: /한빛상사|단체|납품|도매|도매상/, cat: 'p_sales_whole' },
+      { re: /스마트스토어|쿠팡|오늘의집|정산|판매대금|현금영수증|소매|잡화/, cat: 'p_sales_goods' }
+    ],
+    purchase: [
+      { re: /포장|박스|완충재/, cat: 'p_packing' },
+      { re: /인스타|메타|페이스북|구글애즈|해외결제/, cat: 'p_ad_overseas' },
+      { re: /수수료|스마트스토어|플랫폼/, cat: 'p_platform' },
+      { re: /검색광고|광고|애즈/, cat: 'p_ad' },
+      { re: /택배|대한통운|한진|로젠|운송/, cat: 'p_delivery' },
+      { re: /월세|임대|임차/, cat: 'p_rent' },
+      { re: /통신|SK텔레콤|KT|LGU|인터넷|휴대폰/, cat: 'p_telecom' },
+      { re: /주유|정비|엔진오일|타이어|주차|세차/, cat: 'p_vehicle' },
+      { re: /문구|사무용품|다이소|소모품/, cat: 'p_office' },
+      { re: /한우|식당|갈비|횟집|레스토랑|접대/, cat: 'p_meal' },
+      { re: /간식|커피|복리후생|직원/, cat: 'p_welfare' },
+      { re: /한국전력|전기|수도|가스|광열/, cat: 'p_utility' },
+      { re: /보험/, cat: 'p_insurance' },
+      { re: /세금|공과|면허|등록/, cat: 'p_tax' },
+      { re: /사입|원단|도매|원재료|부자재|상품/, cat: 'p_buy_goods' }
+    ]
+  },
+  corporate: {
+    sales: [
+      { re: /한빛상사|대성물산|납품|용역|인쇄/, cat: 'c_sales_service' },
+      { re: /쿠팡|스마트스토어|정산|판매|상품/, cat: 'c_sales_goods' }
+    ],
+    purchase: [
+      { re: /용지|제지|원재료|잉크|필름|원단/, cat: 'c_raw' },
+      { re: /외주|가공|디자인팩토리|제작/, cat: 'c_outsourcing' },
+      { re: /백화점|선물|상품권/, cat: 'c_gift' },
+      { re: /한우|식당|갈비|레스토랑|접대/, cat: 'c_meal' },
+      { re: /택배|대한통운|한진|로젠|운반|화물/, cat: 'c_freight' },
+      { re: /검색광고|광고|애즈/, cat: 'c_ad' },
+      { re: /월세|임대|임차/, cat: 'c_rent' },
+      { re: /통신|SK텔레콤|KT|LGU|인터넷/, cat: 'c_telecom' },
+      { re: /주유|정비|엔진오일|타이어|주차|세차/, cat: 'c_vehicle' },
+      { re: /문구|사무용품/, cat: 'c_supplies' },
+      { re: /한국전력|전기|수도|가스|광열/, cat: 'c_utility' },
+      { re: /보험/, cat: 'c_insurance' },
+      { re: /수수료|구독|소프트웨어|Adobe/, cat: 'c_fee' },
+      { re: /세금|공과/, cat: 'c_tax' },
+      { re: /사입|도매|상품/, cat: 'c_goods' }
+    ]
+  }
+};
+
+function bizDefaultCat(mode, kind) {
+  return kind === 'sales'
+    ? (mode === 'corporate' ? 'c_sales_etc' : 'p_sales_etc')
+    : (mode === 'corporate' ? 'c_other' : 'p_other');
+}
+
+function guessBizCat(mode, kind, partner, item) {
+  const text = `${partner || ''} ${item || ''}`;
+  const rules = (BIZ_RULES[mode] || {})[kind] || [];
+  for (const r of rules) if (r.re.test(text)) return r.cat;
+  return bizDefaultCat(mode, kind);
+}
+
+/* ── 9. 홈택스 3개월 샘플 (전자세금계산서 · 사업용 카드 · 현금영수증) ──
+ * 합계금액 = 공급가액 + 세액. 날짜는 2026-09 ~ 2026-11.
+ */
+const BIZ_SAMPLES = {
+  personal: {
+    mode: 'personal',
+    company: '민들레상회',
+    owner: '박정우',
+    period: '2026-09 ~ 2026-11',
+    label: '가상 개인사업자 3개월 매입·매출',
+    note: '온라인 셀러 · 플랫폼 정산 매출과 사입·광고·택배 매입',
+    rows: [
+      /* 2026-09 매출 */
+      { d: '2026-09-02', k: 'sales', src: '전자세금계산서', p: '네이버 스마트스토어', i: '상품 판매 정산', supply: 3240000, vat: 324000 },
+      { d: '2026-09-10', k: 'sales', src: '전자세금계산서', p: '쿠팡(주)', i: '판매대금 정산', supply: 2180000, vat: 218000 },
+      { d: '2026-09-18', k: 'sales', src: '전자세금계산서', p: '(주)오늘의집', i: '입점 판매대금', supply: 1450000, vat: 145000 },
+      { d: '2026-09-25', k: 'sales', src: '현금영수증', p: '현금영수증 매출(소비자)', i: '잡화 소매', supply: 640000, vat: 64000 },
+      { d: '2026-09-30', k: 'sales', src: '전자세금계산서', p: '(주)한빛상사', i: '단체 주문 납품', supply: 880000, vat: 88000 },
+      /* 2026-09 매입 */
+      { d: '2026-09-03', k: 'purchase', src: '전자세금계산서', p: '동대문 원단상회', i: '원단·부자재 사입', supply: 1450000, vat: 145000 },
+      { d: '2026-09-05', k: 'purchase', src: '전자세금계산서', p: '스마일박스', i: '포장재·박스', supply: 320000, vat: 32000 },
+      { d: '2026-09-08', k: 'purchase', src: '전자세금계산서', p: '네이버(주)', i: '검색광고', supply: 450000, vat: 45000 },
+      { d: '2026-09-12', k: 'purchase', src: '전자세금계산서', p: 'CJ대한통운', i: '택배 운송료', supply: 286000, vat: 28600 },
+      { d: '2026-09-15', k: 'purchase', src: '전자세금계산서', p: '네이버 스마트스토어', i: '판매 수수료', supply: 412000, vat: 41200 },
+      { d: '2026-09-20', k: 'purchase', src: '전자세금계산서', p: '(주)성수빌딩', i: '사무실 월세', supply: 550000, vat: 55000 },
+      { d: '2026-09-22', k: 'purchase', src: '사업용카드', p: 'SK텔레콤', i: '통신요금', supply: 88000, vat: 8800 },
+      { d: '2026-09-26', k: 'purchase', src: '사업용카드', p: 'GS칼텍스', i: '주유', supply: 120000, vat: 12000 },
+      { d: '2026-09-29', k: 'purchase', src: '사업용카드', p: '다이소', i: '사무용품', supply: 34000, vat: 3400 },
+      { d: '2026-09-30', k: 'purchase', src: '전자세금계산서', p: '한국전력', i: '전기요금', supply: 96000, vat: 9600 },
+      /* 2026-10 매출 */
+      { d: '2026-10-05', k: 'sales', src: '전자세금계산서', p: '네이버 스마트스토어', i: '상품 판매 정산', supply: 3980000, vat: 398000 },
+      { d: '2026-10-12', k: 'sales', src: '전자세금계산서', p: '쿠팡(주)', i: '판매대금 정산', supply: 2640000, vat: 264000 },
+      { d: '2026-10-19', k: 'sales', src: '전자세금계산서', p: '(주)오늘의집', i: '입점 판매대금', supply: 1720000, vat: 172000 },
+      { d: '2026-10-24', k: 'sales', src: '현금영수증', p: '현금영수증 매출(소비자)', i: '잡화 소매', supply: 720000, vat: 72000 },
+      { d: '2026-10-29', k: 'sales', src: '전자세금계산서', p: '(주)한빛상사', i: '단체 주문 납품', supply: 1100000, vat: 110000 },
+      /* 2026-10 매입 */
+      { d: '2026-10-02', k: 'purchase', src: '전자세금계산서', p: '동대문 원단상회', i: '원단·부자재 사입', supply: 1980000, vat: 198000 },
+      { d: '2026-10-06', k: 'purchase', src: '전자세금계산서', p: '스마일박스', i: '포장재·박스', supply: 410000, vat: 41000 },
+      { d: '2026-10-08', k: 'purchase', src: '전자세금계산서', p: '네이버(주)', i: '검색광고', supply: 520000, vat: 52000 },
+      { d: '2026-10-13', k: 'purchase', src: '전자세금계산서', p: 'CJ대한통운', i: '택배 운송료', supply: 348000, vat: 34800 },
+      { d: '2026-10-15', k: 'purchase', src: '전자세금계산서', p: '네이버 스마트스토어', i: '판매 수수료', supply: 486000, vat: 48600 },
+      { d: '2026-10-20', k: 'purchase', src: '전자세금계산서', p: '(주)성수빌딩', i: '사무실 월세', supply: 550000, vat: 55000 },
+      { d: '2026-10-22', k: 'purchase', src: '사업용카드', p: 'SK텔레콤', i: '통신요금', supply: 88000, vat: 8800 },
+      { d: '2026-10-27', k: 'purchase', src: '사업용카드', p: 'GS칼텍스', i: '주유', supply: 132000, vat: 13200 },
+      { d: '2026-10-28', k: 'purchase', src: '사업용카드', p: '다이소', i: '사무용품', supply: 26000, vat: 2600 },
+      { d: '2026-10-30', k: 'purchase', src: '전자세금계산서', p: '한국전력', i: '전기요금', supply: 88000, vat: 8800 },
+      /* 2026-11 매출 */
+      { d: '2026-11-03', k: 'sales', src: '전자세금계산서', p: '네이버 스마트스토어', i: '상품 판매 정산', supply: 5240000, vat: 524000 },
+      { d: '2026-11-11', k: 'sales', src: '전자세금계산서', p: '쿠팡(주)', i: '판매대금 정산', supply: 3180000, vat: 318000 },
+      { d: '2026-11-18', k: 'sales', src: '전자세금계산서', p: '(주)오늘의집', i: '입점 판매대금', supply: 2050000, vat: 205000 },
+      { d: '2026-11-25', k: 'sales', src: '현금영수증', p: '현금영수증 매출(소비자)', i: '잡화 소매', supply: 940000, vat: 94000 },
+      { d: '2026-11-28', k: 'sales', src: '전자세금계산서', p: '(주)한빛상사', i: '단체 주문 납품', supply: 1320000, vat: 132000 },
+      /* 2026-11 매입 */
+      { d: '2026-11-02', k: 'purchase', src: '전자세금계산서', p: '동대문 원단상회', i: '원단·부자재 사입', supply: 2640000, vat: 264000 },
+      { d: '2026-11-04', k: 'purchase', src: '전자세금계산서', p: '스마일박스', i: '포장재·박스', supply: 520000, vat: 52000 },
+      { d: '2026-11-06', k: 'purchase', src: '전자세금계산서', p: '네이버(주)', i: '검색광고', supply: 860000, vat: 86000 },
+      { d: '2026-11-10', k: 'purchase', src: '사업용카드', p: '인스타그램(메타)', i: '해외결제 광고', supply: 320000, vat: 0 },
+      { d: '2026-11-12', k: 'purchase', src: '전자세금계산서', p: 'CJ대한통운', i: '택배 운송료', supply: 428000, vat: 42800 },
+      { d: '2026-11-15', k: 'purchase', src: '전자세금계산서', p: '네이버 스마트스토어', i: '판매 수수료', supply: 632000, vat: 63200 },
+      { d: '2026-11-20', k: 'purchase', src: '전자세금계산서', p: '(주)성수빌딩', i: '사무실 월세', supply: 550000, vat: 55000 },
+      { d: '2026-11-22', k: 'purchase', src: '사업용카드', p: 'SK텔레콤', i: '통신요금', supply: 88000, vat: 8800 },
+      { d: '2026-11-24', k: 'purchase', src: '사업용카드', p: 'GS칼텍스', i: '주유', supply: 148000, vat: 14800 },
+      { d: '2026-11-26', k: 'purchase', src: '사업용카드', p: '오토오아시스', i: '엔진오일 교환', supply: 320000, vat: 32000 },
+      { d: '2026-11-27', k: 'purchase', src: '사업용카드', p: '다이소', i: '사무용품', supply: 18000, vat: 1800 },
+      { d: '2026-11-30', k: 'purchase', src: '전자세금계산서', p: '한국전력', i: '전기요금', supply: 142000, vat: 14200 }
+    ]
+  },
+
+  corporate: {
+    mode: 'corporate',
+    company: '(주)그린웍스',
+    owner: '박정우',
+    period: '2026-09 ~ 2026-11',
+    label: '가상 1인 법인 3개월 매입·매출',
+    note: '인쇄·디자인 납품 법인 · 원재료·외주가공·운반 매입',
+    rows: [
+      /* 2026-09 매출 */
+      { d: '2026-09-04', k: 'sales', src: '전자세금계산서', p: '(주)한빛상사', i: '인쇄물 납품', supply: 6600000, vat: 660000 },
+      { d: '2026-09-17', k: 'sales', src: '전자세금계산서', p: '쿠팡(주)', i: '상품 매출', supply: 3300000, vat: 330000 },
+      { d: '2026-09-28', k: 'sales', src: '전자세금계산서', p: '(주)대성물산', i: '인쇄물 납품', supply: 2200000, vat: 220000 },
+      /* 2026-09 매입 */
+      { d: '2026-09-02', k: 'purchase', src: '전자세금계산서', p: '한솔제지', i: '원재료(인쇄용지)', supply: 2400000, vat: 240000 },
+      { d: '2026-09-06', k: 'purchase', src: '전자세금계산서', p: '(주)디자인팩토리', i: '외주가공', supply: 1650000, vat: 165000 },
+      { d: '2026-09-10', k: 'purchase', src: '전자세금계산서', p: '네이버(주)', i: '검색광고', supply: 550000, vat: 55000 },
+      { d: '2026-09-14', k: 'purchase', src: '전자세금계산서', p: '(주)빌딩플러스', i: '사무실 월세', supply: 1200000, vat: 120000 },
+      { d: '2026-09-18', k: 'purchase', src: '전자세금계산서', p: 'SK텔레콤', i: '통신요금', supply: 132000, vat: 13200 },
+      { d: '2026-09-22', k: 'purchase', src: '사업용카드', p: 'GS칼텍스', i: '주유', supply: 180000, vat: 18000 },
+      { d: '2026-09-25', k: 'purchase', src: '사업용카드', p: '한우명가', i: '거래처 접대', supply: 240000, vat: 24000 },
+      { d: '2026-09-27', k: 'purchase', src: '전자세금계산서', p: 'CJ대한통운', i: '운반비', supply: 385000, vat: 38500 },
+      { d: '2026-09-30', k: 'purchase', src: '전자세금계산서', p: '한국전력', i: '전기요금', supply: 268000, vat: 26800 },
+      /* 2026-10 매출 */
+      { d: '2026-10-06', k: 'sales', src: '전자세금계산서', p: '(주)한빛상사', i: '인쇄물 납품', supply: 7150000, vat: 715000 },
+      { d: '2026-10-15', k: 'sales', src: '전자세금계산서', p: '쿠팡(주)', i: '상품 매출', supply: 3850000, vat: 385000 },
+      { d: '2026-10-27', k: 'sales', src: '전자세금계산서', p: '(주)대성물산', i: '인쇄물 납품', supply: 2750000, vat: 275000 },
+      /* 2026-10 매입 */
+      { d: '2026-10-02', k: 'purchase', src: '전자세금계산서', p: '한솔제지', i: '원재료(인쇄용지)', supply: 2860000, vat: 286000 },
+      { d: '2026-10-07', k: 'purchase', src: '전자세금계산서', p: '(주)디자인팩토리', i: '외주가공', supply: 1980000, vat: 198000 },
+      { d: '2026-10-09', k: 'purchase', src: '전자세금계산서', p: '네이버(주)', i: '검색광고', supply: 620000, vat: 62000 },
+      { d: '2026-10-14', k: 'purchase', src: '전자세금계산서', p: '(주)빌딩플러스', i: '사무실 월세', supply: 1200000, vat: 120000 },
+      { d: '2026-10-16', k: 'purchase', src: '전자세금계산서', p: 'SK텔레콤', i: '통신요금', supply: 132000, vat: 13200 },
+      { d: '2026-10-20', k: 'purchase', src: '사업용카드', p: 'GS칼텍스', i: '주유', supply: 210000, vat: 21000 },
+      { d: '2026-10-23', k: 'purchase', src: '사업용카드', p: '한우명가', i: '거래처 접대', supply: 320000, vat: 32000 },
+      { d: '2026-10-26', k: 'purchase', src: '전자세금계산서', p: 'CJ대한통운', i: '운반비', supply: 412000, vat: 41200 },
+      { d: '2026-10-29', k: 'purchase', src: '전자세금계산서', p: '한국전력', i: '전기요금', supply: 245000, vat: 24500 },
+      { d: '2026-10-30', k: 'purchase', src: '사업용카드', p: '알파문구', i: '사무용품', supply: 68000, vat: 6800 },
+      /* 2026-11 매출 */
+      { d: '2026-11-05', k: 'sales', src: '전자세금계산서', p: '(주)한빛상사', i: '인쇄물 납품', supply: 8250000, vat: 825000 },
+      { d: '2026-11-13', k: 'sales', src: '전자세금계산서', p: '쿠팡(주)', i: '상품 매출', supply: 4400000, vat: 440000 },
+      { d: '2026-11-24', k: 'sales', src: '전자세금계산서', p: '(주)대성물산', i: '인쇄물 납품', supply: 3300000, vat: 330000 },
+      /* 2026-11 매입 */
+      { d: '2026-11-03', k: 'purchase', src: '전자세금계산서', p: '한솔제지', i: '원재료(인쇄용지)', supply: 3300000, vat: 330000 },
+      { d: '2026-11-05', k: 'purchase', src: '전자세금계산서', p: '(주)디자인팩토리', i: '외주가공', supply: 2310000, vat: 231000 },
+      { d: '2026-11-08', k: 'purchase', src: '전자세금계산서', p: '네이버(주)', i: '검색광고', supply: 780000, vat: 78000 },
+      { d: '2026-11-14', k: 'purchase', src: '전자세금계산서', p: '(주)빌딩플러스', i: '사무실 월세', supply: 1200000, vat: 120000 },
+      { d: '2026-11-17', k: 'purchase', src: '전자세금계산서', p: 'SK텔레콤', i: '통신요금', supply: 132000, vat: 13200 },
+      { d: '2026-11-19', k: 'purchase', src: '사업용카드', p: 'GS칼텍스', i: '주유', supply: 240000, vat: 24000 },
+      { d: '2026-11-21', k: 'purchase', src: '사업용카드', p: '롯데백화점', i: '거래처 선물세트', supply: 480000, vat: 48000 },
+      { d: '2026-11-23', k: 'purchase', src: '사업용카드', p: '한우명가', i: '거래처 접대', supply: 360000, vat: 36000 },
+      { d: '2026-11-25', k: 'purchase', src: '전자세금계산서', p: 'CJ대한통운', i: '운반비', supply: 468000, vat: 46800 },
+      { d: '2026-11-28', k: 'purchase', src: '전자세금계산서', p: '한국전력', i: '전기요금', supply: 312000, vat: 31200 },
+      { d: '2026-11-29', k: 'purchase', src: '사업용카드', p: '알파문구', i: '사무용품', supply: 54000, vat: 5400 }
+    ]
+  }
+};
