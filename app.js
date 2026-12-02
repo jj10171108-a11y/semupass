@@ -926,7 +926,7 @@ function addBizRows(parsed, opts) {
   persist();
   renderChrome();
   const failTxt = opts.fails && opts.fails.length ? ` · 실패 ${opts.fails.length}개(${opts.fails.join(', ')})` : '';
-  if (opts.files && opts.files > 1) {
+  if ((opts.files && opts.files > 1) || (opts.fails && opts.fails.length)) {
     const sc = parsed.rows.filter(r => r.kind === 'sales').length;
     const pc = parsed.rows.filter(r => r.kind === 'purchase').length;
     const parts = [];
@@ -1041,7 +1041,7 @@ function addParsedRows(parsed, opts) {
   renderChrome();
   const extra = [opts.extra, opts.fails && opts.fails.length ? `실패 ${opts.fails.length}개(${opts.fails.join(', ')})` : ''].filter(Boolean).join(' · ');
   const extraTxt = extra ? ' · ' + extra : '';
-  if (opts.files && opts.files > 1) {
+  if ((opts.files && opts.files > 1) || (opts.fails && opts.fails.length)) {
     toast(`${opts.files}개 파일 반영 · ${parsed.rows.length}건 추가${extraTxt} · ${start} → ${book.rows.length}건`);
   } else {
     toast(`${parsed.rows.length}건을 추가했습니다${extraTxt} · ${start} → ${book.rows.length}건`);
