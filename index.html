@@ -55,7 +55,7 @@
       <div class="steps-card">
         <p class="steps-kicker">이렇게 끝납니다</p>
         <ol class="steps">
-          <li><span class="st-no">01</span><div><b>통장·카드·세금계산서 올리기</b><em>CSV 붙여넣기 또는 가상 샘플</em></div></li>
+          <li><span class="st-no">01</span><div><b>통장·카드·세금계산서 올리기</b><em>CSV·엑셀 파일 또는 가상 샘플</em></div></li>
           <li><span class="st-no">02</span><div><b>애매한 것만 골라 답하기</b><em>회계 용어 없이 사장님 말로</em></div></li>
           <li><span class="st-no">03</span><div><b>세무사에게 그대로 전달</b><em>분개장 + 체크리스트 한 번에</em></div></li>
         </ol>
@@ -186,9 +186,9 @@
           <p class="loader-cap">내 자료 넣기</p>
           <div class="upload-row">
             <label class="btn solid filebtn">
-              <input type="file" id="fileInput" accept=".csv,.tsv,.txt,text/csv,text/plain">
+              <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx,.xls,text/csv,text/plain,text/tab-separated-values,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
               <span>파일 올리기</span>
-              <em>CSV · TSV · TXT</em>
+              <em>CSV · 엑셀(.xlsx/.xls) · TXT</em>
             </label>
             <label class="sel">
               <span>자료 종류</span>
@@ -207,6 +207,7 @@
               <button class="btn dark sm" type="button" id="pasteBtn">내역 추가</button>
             </div>
           </div>
+          <p class="loader-note">은행·카드사에서 내려받은 CSV·엑셀(.xlsx/.xls)·TXT를 그대로 넣으세요. CP949(한글) 파일도 자동으로 인식합니다.</p>
         </div>
       </div>
 
@@ -241,16 +242,16 @@
               <span class="sb-tag">법인</span>가상 1인 법인 3개월 매입·매출
             </button>
           </div>
-          <p class="loader-note">전자세금계산서·사업용 카드·현금영수증 내역을 가상으로 구성했습니다.</p>
+          <p class="loader-note">홈택스 전자세금계산서 목록(.xls)·사업용 카드·현금영수증 내보내기를 가상으로 구성했습니다.</p>
         </div>
 
         <div class="loader-group upload">
-          <p class="loader-cap">홈택스 CSV 넣기</p>
+          <p class="loader-cap">홈택스 내역 넣기</p>
           <div class="upload-row">
             <label class="btn solid filebtn">
-              <input type="file" id="bizFileInput" accept=".csv,.tsv,.txt,text/csv,text/plain">
+              <input type="file" id="bizFileInput" accept=".csv,.tsv,.txt,.xlsx,.xls,text/csv,text/plain,text/tab-separated-values,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
               <span>파일 올리기</span>
-              <em>CSV · TSV</em>
+              <em>CSV · 엑셀(.xlsx/.xls)</em>
             </label>
             <label class="sel">
               <span>자료</span>
@@ -375,7 +376,9 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="vendor/xlsx.full.min.js"></script>
 <script src="data.js"></script>
+<script src="fileio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

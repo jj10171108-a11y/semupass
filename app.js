@@ -220,7 +220,7 @@ function renderLedger() {
   const filter = state.filter[m];
 
   $('#ledgerMeta').innerHTML = book.loaded
-    ? `<span class="meta-strong">${esc(book.meta.company)}</span><span class="dot"></span><span>${esc(periodLabel(book.meta.period))}</span><span class="dot"></span><span>${esc(book.meta.label)}</span>`
+    ? `<span class="meta-strong">${esc(book.meta.company)}</span><span class="dot"></span><span>${esc(periodLabel(book.meta.period))}</span><span class="dot"></span><span>${esc(book.meta.label)}</span>${book.meta.note ? `<span class="dot"></span><span>${esc(book.meta.note)}</span>` : ''}`
     : '<span class="muted">아직 불러온 자료가 없습니다</span>';
 
   const counts = {
@@ -708,65 +708,170 @@ function loadBizSample(mode) {
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-/* CSV/TSV 파서 — 홈택스 세금계산서·카드·현금영수증 내보내기 형식 */
-function parseBizTable(text, mode, forcedKind) {
-  const src = String(text || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
-  const lines = src.split('\n').filter(l => l.trim() !== '');
-  if (lines.length < 2) return { error: '행이 2줄 이상이어야 합니다' };
+/* ── 매입·매출 표 파서 — 홈택스 전자세금계산서 · 사업용 카드 · 현금영수증
+ *   텍스트(CSV/TSV/;·|)와 엑셀 시트를 같은 표(2차원 배열) 파서로 읽습니다.
+ *   위쪽 1~30줄에서 헤더 행을 자동 탐지하고, 홈택스 목록처럼 '상호'가
+ *   공급자·공급받는자에 두 번 나오면 매출/매입 방향에 맞는 쪽을 거래처로 씁니다.
+ */
+const BIZ_ALIAS = {
+  date: ['작성일자', '작성일', '거래일자', '거래일', '거래일시', '승인일자', '승인일', '승인일시',
+    '이용일시', '이용일자', '이용일', '사용일시', '사용일자', '사용일', '발행일자', '발행일', '매출일자',
+    '계산서일자', '결제일자', '결제일', '일자', '날짜'],
+  kind: ['매출매입구분', '매입매출구분', '전자세금계산서분류', '전자세금계산서종류', '세금계산서종류',
+    '거래구분', '매출입구분', '사업자구분', '구분', '종류'],
+  partner: ['거래처명', '거래처', '상호명', '상호', '가맹점명', '가맹점', '매출처명', '매출처', '매입처명', '매입처',
+    '사용처명', '사용처', '의뢰인', '받는분', '받는사람', '공급받는자', '공급자', '업체명', '판매처'],
+  item: ['품목명', '품목', '품명', '업종', '항목', '상품명', '거래내용', '내용', '품목명칭'],
+  supply: ['공급가액', '공급금액', '공급가격', '공급가', '과세표준'],
+  vat: ['부가세액', '부가세', '부가가치세', '세액', 'vat'],
+  total: ['합계금액', '합계', '총액', '승인금액', '결제금액', '거래금액', '청구금액', '이용금액', '금액']
+};
 
-  const H = v => String(v == null ? '' : v)
-    .replace(/^\ufeff/, '').replace(/["'\s()\[\]\/·:]/g, '').replace(/원$/, '').toLowerCase();
-  const delimOf = l => {
-    const t = l.split('\t').length;
-    const c = splitLine(l, ',').length;
-    return t >= c ? '\t' : ',';
-  };
-  const delim = delimOf(lines[0]);
-  const cellsOf = l => delim === '\t' ? l.split('\t').map(s => s.trim()) : splitLine(l, ',').map(s => s.trim());
+const H = v => TPFile.norm(v);
 
-  const HEAD_KEYS = ['공급가액', '세액', '부가세', '합계금액', '거래처명', '가맹점명', '작성일자', '승인일', '거래일', '품목명', '업종', '매출', '매입'];
-  let headIdx = -1;
-  for (let i = 0; i < Math.min(lines.length, 10); i++) {
-    const cells = cellsOf(lines[i]).map(H);
-    const hits = HEAD_KEYS.filter(k => cells.some(c => c.includes(H(k)))).length;
-    if (hits >= 2 && cells.length >= 3) { headIdx = i; break; }
+function findCol(cells, names, opts) {
+  const opt = opts || {};
+  const used = opt.used;
+  const bad = h => (opt.exclude || []).some(x => h.includes(H(x)));
+  const free = i => i >= 0 && !(used && used.has(i)) && !bad(cells[i]);
+  for (const n of names) {
+    const k = H(n);
+    const i = cells.findIndex((h, j) => free(j) && h === k);
+    if (i >= 0) { if (used) used.add(i); return i; }
   }
-  if (headIdx < 0) return { error: '헤더(작성일자·거래처명·공급가액 등)를 찾지 못했습니다' };
+  for (const n of names) {
+    const k = H(n);
+    const i = cells.findIndex((h, j) => free(j) && h.startsWith(k));
+    if (i >= 0) { if (used) used.add(i); return i; }
+  }
+  for (const n of names) {
+    const k = H(n);
+    if (k.length < 2) continue;
+    const i = cells.findIndex((h, j) => free(j) && h.includes(k));
+    if (i >= 0) { if (used) used.add(i); return i; }
+  }
+  return -1;
+}
 
-  const header = cellsOf(lines[headIdx]).map(H);
-  const find = (...names) => {
-    for (const n of names) {
-      const key = H(n);
-      const i = header.findIndex(h => h === key || h.includes(key));
-      if (i >= 0) return i;
+function colList(cells) {
+  const names = (cells || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!names.length) return '열 이름 없음';
+  const shown = names.slice(0, 8).map(n => (n.length > 16 ? n.slice(0, 16) + '…' : n));
+  return shown.join(' · ') + (names.length > 8 ? ` 외 ${names.length - 8}개` : '');
+}
+
+function bizCols(cells, docKind) {
+  const used = new Set();
+  const idx = {};
+  idx.date = findCol(cells, BIZ_ALIAS.date, { used });
+  idx.kind = findCol(cells, BIZ_ALIAS.kind, { used, exclude: ['번호'] });
+
+  /* 홈택스 전자세금계산서: 공급자·공급받는자 양쪽에 '상호'가 있어 방향으로 고른다 */
+  const buyerAt = cells.findIndex(h => h.includes('공급받는자') && /번호$/.test(h));
+  const sellerAt = cells.findIndex(h => h.startsWith('공급자') && /번호$/.test(h));
+  let partner = -1;
+  if (buyerAt >= 0 || sellerAt >= 0) {
+    const start = (docKind === 'sales' || docKind == null ? buyerAt : sellerAt);
+    const from = start >= 0 ? start : Math.max(buyerAt, sellerAt);
+    for (let i = from + 1; i < cells.length; i++) {
+      if (/^(상호|상호명|법인명|업체명)$/.test(cells[i])) { partner = i; break; }
     }
-    return -1;
-  };
-  const idx = {
-    date: find('작성일자', '작성일', '거래일자', '거래일', '승인일자', '승인일', '사용일자', '사용일', '발행일자', '일자', '날짜'),
-    kind: find('매출매입구분', '매입매출구분', '전자세금계산서종류', '세금계산서종류', '거래구분', '구분', '종류'),
-    partner: find('거래처명', '상호명', '상호', '가맹점명', '가맹점', '매출처', '매입처', '거래처', '사용처'),
-    item: find('품목명', '품목', '업종', '항목', '품명', '거래내용', '내용'),
-    supply: find('공급가액', '공급금액', '공급가격', '공급가'),
-    vat: find('부가세액', '세액', '부가세', 'vat'),
-    total: find('합계금액', '합계', '총액', '승인금액', '결제금액', '거래금액', '금액')
-  };
-  if (idx.date < 0) return { error: '작성일자·승인일 열을 찾지 못했습니다' };
-  if (idx.partner < 0 && idx.item < 0) return { error: '거래처명·가맹점명 열을 찾지 못했습니다' };
-  if (idx.supply < 0 && idx.total < 0) return { error: '공급가액·합계금액 열을 찾지 못했습니다' };
+    if (partner < 0) {
+      for (let i = 0; i < cells.length; i++) if (/^(상호|상호명|법인명|업체명)$/.test(cells[i])) { partner = i; break; }
+    }
+    if (partner >= 0) used.add(partner);
+  }
+  idx.partner = partner >= 0
+    ? partner
+    : findCol(cells, BIZ_ALIAS.partner, { used, exclude: ['등록번호', '사업자번호', '승인번호', '이메일', '주소', '비고'] });
+  idx.item = findCol(cells, BIZ_ALIAS.item, { used });
+  idx.supply = findCol(cells, BIZ_ALIAS.supply, { used });
+  idx.vat = findCol(cells, BIZ_ALIAS.vat, { used });
+  idx.total = findCol(cells, BIZ_ALIAS.total, { used, exclude: ['잔액', '한도', '공급가액', '세액', '부가세', '증권', '수표', '할인', '수수료', '건수'] });
+  return idx;
+}
 
-  /* 문서 제목에 매출/매입이 있으면 기본 방향으로 사용 */
-  const head3 = lines.slice(0, Math.min(lines.length, 3)).join(' ');
-  const docKind = /매출/.test(head3) ? 'sales' : (/매입/.test(head3) ? 'purchase' : null);
+function findBizHeader(g) {
+  let best = null;
+  const max = Math.min(g.length, 30);
+  for (let i = 0; i < max; i++) {
+    const raw = g[i] || [];
+    const cells = raw.map(H);
+    if (cells.filter(Boolean).length < 3) continue;
+    const idx = bizCols(cells, null);
+    if (idx.date < 0 || (idx.supply < 0 && idx.total < 0)) continue;
+    let score = 4;
+    if (idx.partner >= 0) score += 2;
+    if (idx.item >= 0) score += 1;
+    if (idx.supply >= 0) score += 2;
+    if (idx.vat >= 0) score += 1;
+    if (idx.total >= 0) score += 2;
+    if (idx.kind >= 0) score += 1;
+    if (!best || score > best.score) best = { row: i, cells: cells, idx: idx, score: score };
+  }
+  return best;
+}
+
+function kindHintFromText(txt) {
+  const s = String(txt || '');
+  const sales = /매출/.test(s);
+  const purchase = /매입/.test(s);
+  if (sales && !purchase) return 'sales';
+  if (purchase && !sales) return 'purchase';
+  return null;
+}
+
+function bizDocKind(g, headerRow, nameHint) {
+  const lines = [];
+  for (let i = 0; i < Math.min(headerRow, g.length); i++) lines.push((g[i] || []).join(' '));
+  const fromTitle = kindHintFromText(lines.join(' '));
+  if (fromTitle) return fromTitle;
+  return kindHintFromText(nameHint || '');
+}
+
+function bizMetaCompany(g, headerRow) {
+  for (let i = 0; i < Math.min(headerRow, g.length); i++) {
+    const row = g[i] || [];
+    for (let c = 0; c < row.length - 1; c++) {
+      if (H(row[c]) === '상호' && String(row[c + 1] || '').trim()) return String(row[c + 1]).trim();
+    }
+  }
+  return '';
+}
+
+/* CSV/TSV 파서 — 홈택스 세금계산서·카드·현금영수증 내보내기 형식 */
+function parseBizTable(text, mode, forcedKind, nameHint) {
+  return parseBizGrid(TPFile.gridFromText(text), mode, forcedKind, nameHint);
+}
+
+function parseBizGrid(grid, mode, forcedKind, nameHint) {
+  const g = (grid || []).map(r => (r || []).map(v => String(v == null ? '' : v)));
+  if (!g.length) return { error: '내용이 비어 있습니다' };
+  const head = findBizHeader(g);
+  const found = head ? g[head.row] : null;
+  if (!head) {
+    const peek = g.slice(0, 3).map(r => r.filter(Boolean).slice(0, 6).join(' · ')).filter(Boolean).join(' / ');
+    return { error: '헤더 행을 찾지 못했습니다 — 위쪽 30줄에서 작성일자·거래처명·공급가액(또는 합계금액) 열을 찾지 못했습니다' + (peek ? ` (읽은 내용: ${peek})` : '') };
+  }
+  const docKind = forcedKind || bizDocKind(g, head.row, nameHint);
+  const idx = bizCols(head.cells, docKind);
+  if (idx.date < 0) return { error: `작성일자·거래일자 열을 찾지 못했습니다 (헤더: ${colList(found)})` };
+  if (idx.partner < 0 && idx.item < 0) {
+    return { error: `거래처명·상호·가맹점명 열을 찾지 못했습니다 (헤더: ${colList(found)})` };
+  }
+  if (idx.supply < 0 && idx.total < 0) {
+    return { error: `공급가액·합계금액 열을 찾지 못했습니다 (헤더: ${colList(found)})` };
+  }
 
   const rows = [];
-  for (let li = headIdx + 1; li < lines.length; li++) {
-    const cells = cellsOf(lines[li]);
-    if (!cells || cells.length < 3) continue;
-    const p = (idx.partner >= 0 ? cells[idx.partner] : '').trim();
-    const item = (idx.item >= 0 ? cells[idx.item] : '').trim();
+  for (let r = head.row + 1; r < g.length; r++) {
+    const cells = g[r] || [];
+    if (cells.filter(c => String(c).trim()).length < 3) continue;
+    const p = cleanText(idx.partner >= 0 ? cells[idx.partner] : '');
+    const item = cleanText(idx.item >= 0 ? cells[idx.item] : '');
     if (!p && !item) continue;
-    if (/^(합계|총계|소계|계$)/.test(p) || /^(합계|총계|소계)$/.test(item)) continue;
+    if (/^(합계|총계|소계|계)$/.test(p) || /^(합계|총계|소계|계)$/.test(item)) continue;
+    if (/^총\s*[\d,]+\s*건$/.test(p) || /^총\s*[\d,]+\s*건$/.test(item)) continue;
 
     let supply = idx.supply >= 0 ? Math.abs(amount(cells[idx.supply])) : 0;
     let vat = idx.vat >= 0 ? Math.abs(amount(cells[idx.vat])) : null;
@@ -781,7 +886,7 @@ function parseBizTable(text, mode, forcedKind) {
     }
     if (!supply && !total) continue;
 
-    let kind = forcedKind || docKind || 'purchase';
+    let kind = docKind || 'purchase';
     if (idx.kind >= 0) {
       const raw = String(cells[idx.kind] || '');
       if (/매출|판매|수입/.test(raw)) kind = 'sales';
@@ -792,20 +897,22 @@ function parseBizTable(text, mode, forcedKind) {
     const cat = guessBizCat(mode, kind, p, item);
     rows.push({
       id: `b_${mode}_${Date.now()}_${rows.length}`,
-      d, kind, src: '올린 자료', p: p || item, i: item, supply: Math.round(supply), vat: Math.round(vat), cat
+      d: d, kind: kind, src: '올린 자료', p: p || item, i: item,
+      supply: Math.round(supply), vat: Math.round(vat), cat: cat
     });
   }
-  if (!rows.length) return { error: '읽을 수 있는 거래 행이 없습니다' };
-  return { rows };
+  if (!rows.length) return { error: '읽을 수 있는 거래 행이 없습니다' + (idx.supply < 0 && idx.total < 0 ? ' · 공급가액 열 확인' : '') };
+  return { rows: rows, meta: { company: bizMetaCompany(g, head.row) }, hasPartner: idx.partner >= 0, docKind: docKind };
 }
 
 function addBizRows(parsed, opts) {
   const m = state.mode;
   const book = state.biz[m];
+  const meta = parsed.meta || {};
   if (!book.loaded) {
     book.loaded = true;
     book.meta = {
-      company: opts.name || (m === 'corporate' ? '내 법인' : '내 사업'),
+      company: meta.company || opts.name || (m === 'corporate' ? '내 법인' : '내 사업'),
       owner: m === 'corporate' ? '대표' : '사업자',
       period: '',
       label: opts.label || '올린 자료', source: 'upload'
@@ -897,9 +1004,17 @@ function addParsedRows(parsed, opts) {
   const m = state.mode;
   const book = state.data[m];
   const ch = opts.channel;
+  const meta = parsed.meta || {};
   if (!book.loaded) {
     book.loaded = true;
-    book.meta = { company: opts.name || (m === 'corporate' ? '내 법인' : '내 사업'), owner: m === 'corporate' ? '대표' : '사업자', period: parsed.period || guessPeriod(parsed.rows), label: opts.label || '올린 자료', source: 'upload' };
+    book.meta = {
+      company: meta.owner || opts.name || (m === 'corporate' ? '내 법인' : '내 사업'),
+      owner: m === 'corporate' ? '대표' : '사업자',
+      period: parsed.period || periodOfRows(parsed.rows),
+      label: opts.label || '올린 자료',
+      note: meta.account ? `계좌 ****${String(meta.account).slice(-4)}` : '',
+      source: 'upload'
+    };
   }
   const start = book.rows.length;
   parsed.rows.forEach((r, i) => {
@@ -909,11 +1024,12 @@ function addParsedRows(parsed, opts) {
       src: 'upload'
     });
   });
-  book.meta.period = book.meta.period || guessPeriod(parsed.rows);
+  book.meta.period = book.meta.period || periodOfRows(parsed.rows);
   state.filter[m] = 'all';
   persist();
   renderChrome();
-  toast(`${parsed.rows.length}건을 추가했습니다 · ${start} → ${book.rows.length}건`);
+  const extra = opts.extra ? ' · ' + opts.extra : '';
+  toast(`${parsed.rows.length}건을 추가했습니다${extra} · ${start} → ${book.rows.length}건`);
   document.getElementById('queue').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -925,80 +1041,222 @@ function guessPeriod(rows) {
   return '2026-11';
 }
 
+/* ── 통장·카드 표 파서 — 국민·신한·기업·우리·하나·농협·카카오뱅크·토스 및 홈택스
+ *   열 이름 별칭을 폭넓게 잡고, 위쪽 1~30줄에서 헤더 행을 자동 탐지합니다.
+ *   같은 표(2차원 배열) 파서를 텍스트(CSV/TSV)와 엑셀 시트가 함께 씁니다.
+ */
+const STMT_ALIAS = {
+  date: ['거래일시', '거래일자', '거래일', '거래시각', '승인일시', '승인일자', '승인일',
+    '이용일시', '이용일자', '이용일', '사용일시', '사용일자', '사용일', '매출일자', '결제일자', '결제일',
+    '입금일시', '출금일시', '작성일자', '작성일', '일시', '날짜', '일자'],
+  time: ['거래시간', '거래시각', '승인시간', '이용시간', '사용시간', '시간'],
+  desc: ['기재내용', '거래내용', '거래내역', '거래메모', '입금내역', '출금내역', '내역', '내용',
+    '상호명', '상호', '가맹점명', '가맹점', '이용가맹점', '이용내역', '사용처', '거래처명', '거래처',
+    '의뢰인', '받는분', '받으신분', '받는사람', '수취인', '송금인', '입금자', '보낸분', '예금주', '적요'],
+  jeokyo: ['적요'],
+  memo: ['메모', '비고', '참고', '취급점', '영업점', '점포명', '이용점'],
+  out: ['출금액', '출금금액', '출금', '지급액', '지급금액', '지급', '찾으신금액', '찾으신',
+    '인출액', '인출금액', '인출', '사용금액', '이용금액', '승인금액', '결제금액', '카드사용액',
+    '이체금액', '보낸금액', '보내신금액', '송금액', '지출액', '지출', '납부액', '현금인출'],
+  in: ['입금액', '입금금액', '입금', '맡기신금액', '맡기신', '예입액', '예입',
+    '수입금액', '수입', '받으신금액', '받으신', '회수금액', '환급금액', '충전금액', '입금받은금액'],
+  amt: ['거래금액', '이용금액', '승인금액', '결제금액', '사용금액', '청구금액', '거래액', '금액', '합계', '총액'],
+  balance: ['거래후잔액', '잔액', '통장잔액', '최종잔액', '잔여액', '현재잔액', '거래잔액'],
+  dir: ['거래구분', '입출구분', '출입구분', '입출금구분', '거래유형', '유형', '구분', '매출매입구분', '종류']
+};
+
+const STMT_AMT_EXCLUDE = ['잔액', '한도', '가능', '누계', '합계', '총', '잔여'];
+
+function stmtCols(cells) {
+  const used = new Set();
+  const idx = {};
+  idx.date = findCol(cells, STMT_ALIAS.date, { used: used });
+  idx.time = findCol(cells, STMT_ALIAS.time, { used: used });
+  idx.desc = findCol(cells, STMT_ALIAS.desc, { used: used });
+  idx.memo = findCol(cells, STMT_ALIAS.memo, { used: used });
+  idx.jeokyo = findCol(cells, STMT_ALIAS.jeokyo, { used: used });
+  idx.out = findCol(cells, STMT_ALIAS.out, { used: used, exclude: STMT_AMT_EXCLUDE });
+  idx.in = findCol(cells, STMT_ALIAS.in, { used: used, exclude: STMT_AMT_EXCLUDE });
+  idx.amt = findCol(cells, STMT_ALIAS.amt, { used: used, exclude: STMT_AMT_EXCLUDE.concat(['세액', '공급가액', '증권', '수표']) });
+  idx.balance = findCol(cells, STMT_ALIAS.balance, { used: used });
+  idx.dir = findCol(cells, STMT_ALIAS.dir, { used: used, exclude: ['번호'] });
+  return idx;
+}
+
+function findStmtHeader(g) {
+  let best = null;
+  const max = Math.min(g.length, 30);
+  for (let i = 0; i < max; i++) {
+    const raw = g[i] || [];
+    const cells = raw.map(H);
+    if (cells.filter(Boolean).length < 3) continue;
+    const idx = stmtCols(cells);
+    if (idx.date < 0) continue;
+    if (idx.out < 0 && idx.in < 0 && idx.amt < 0) continue;
+    let score = 5;
+    if (idx.desc >= 0) score += 2;
+    if (idx.out >= 0) score += 2;
+    if (idx.in >= 0) score += 2;
+    if (idx.amt >= 0) score += 1;
+    if (idx.balance >= 0) score += 1;
+    if (!best || score > best.score) best = { row: i, cells: cells, idx: idx, score: score };
+  }
+  return best;
+}
+
+function cleanText(v) {
+  return String(v == null ? '' : v).replace(/^"|"$/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function periodOfRows(rows) {
+  const months = (rows || [])
+    .map(r => (String(r.ts).match(/^(\d{4})-(\d{2})/) || [])[0])
+    .filter(Boolean)
+    .sort();
+  if (!months.length) return '';
+  const a = months[0];
+  const b = months[months.length - 1];
+  return a === b ? a : `${a} ~ ${b}`;
+}
+
+function readStatementMeta(g, headRow) {
+  const meta = { account: '', owner: '', from: '', to: '' };
+  for (let i = 0; i < Math.min(headRow, g.length); i++) {
+    const parts = [];
+    const seen = new Set();
+    (g[i] || []).forEach(c => {
+      const t = String(c || '').trim();
+      if (!t || seen.has(t)) return;
+      seen.add(t);
+      parts.push(t);
+    });
+    const line = parts.join(' ');
+    if (!line) continue;
+    let m = line.match(/계좌번호\s*[:：]?\s*([0-9][0-9-]{5,})/);
+    if (m && !meta.account) meta.account = m[1];
+    m = line.match(/(?:예금주|예금주명|고객명|성명|계좌명의)\s*[:：]?\s*(.+)$/);
+    if (m && !meta.owner) meta.owner = m[1].replace(/\s+/g, ' ').trim();
+    m = line.match(/(?:조회기간|거래기간)\s*[:：]?\s*(\d{4})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})\s*[~～-]\s*(\d{4})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/);
+    if (m && !meta.from) {
+      meta.from = `${m[1]}-${String(m[2]).padStart(2, '0')}`;
+      meta.to = `${m[4]}-${String(m[5]).padStart(2, '0')}`;
+    }
+  }
+  return meta;
+}
+
 /* CSV/TSV 파서 (따옴표 지원) */
 function parseTable(text) {
-  const src = String(text).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
-  const lines = src.split('\n').filter(l => l.trim() !== '');
-  if (lines.length < 2) return null;
+  return parseStatementGrid(TPFile.gridFromText(text));
+}
 
-  const pick = l => {
-    const t = l.split('\t').length, c = splitLine(l, ',').length;
-    return t >= c ? '\t' : ',';
-  };
-  const delim = pick(lines[0]);
-  const table = lines.map(l => delim === '\t' ? l.split('\t').map(s => s.trim()) : splitLine(l, ','));
-  const header = table.shift().map(h => normHeader(h));
+function parseStatementGrid(grid) {
+  const g = (grid || []).map(r => (r || []).map(v => String(v == null ? '' : v)));
+  if (!g.length) return { error: '내용이 비어 있습니다' };
+  const head = findStmtHeader(g);
+  if (!head) {
+    const peek = g.slice(0, 3).map(r => r.filter(Boolean).slice(0, 6).join(' · ')).filter(Boolean).join(' / ');
+    return { error: '헤더 행을 찾지 못했습니다 — 위쪽 30줄에서 거래일시·출금·입금(지급·맡기신금액) 열을 찾지 못했습니다' + (peek ? ` (읽은 내용: ${peek})` : '') };
+  }
+  const rawHeader = g[head.row];
+  const idx = head.idx;
+  if (idx.date < 0) return { error: `거래일시·거래일자 열을 찾지 못했습니다 (헤더: ${colList(rawHeader)})` };
+  if (idx.out < 0 && idx.in < 0 && idx.amt < 0) {
+    return { error: `출금·입금(지급·맡기신금액) 열을 찾지 못했습니다 (헤더: ${colList(rawHeader)})` };
+  }
+  if (head.cells.includes(H('공급가액')) && head.cells.includes(H('세액'))) {
+    return { error: '전자세금계산서(매입·매출) 목록입니다 · 03 매입·매출 집계에 올려 주세요' };
+  }
 
-  const idx = {};
-  const find = (...names) => {
-    for (const n of names) {
-      const i = header.findIndex(h => h === n || h.includes(n));
-      if (i >= 0) return i;
-    }
-    return -1;
-  };
-  idx.date = find('거래일시', '거래일자', '거래일', '사용일자', '승인일시', '승인일자', '날짜', '일자');
-  idx.desc = find('적요', '가맹점명', '이용가맹점', '가맹점', '거래내용', '내용', '상호', '사용처');
-  idx.out = find('출금액', '출금', '지출', '사용금액', '승인금액');
-  idx.in = find('입금액', '입금', '수입금액');
-  idx.amt = find('거래금액', '승인금액', '금액');
-  idx.dir = find('거래구분', '구분', '입출구분');
-  if (idx.date < 0 || idx.desc < 0) return { error: '거래일시·적요 열을 찾지 못했습니다' };
-  if (idx.out < 0 && idx.in < 0 && idx.amt < 0) return { error: '출금액·입금액 열을 찾지 못했습니다' };
-
+  const meta = readStatementMeta(g, head.row);
   const rows = [];
-  for (const cells of table) {
-    if (!cells || cells.length < 2) continue;
-    const desc = (cells[idx.desc] || '').replace(/^"|"$/g, '').trim();
-    if (!desc) continue;
-    let out = 0, inn = 0;
-    if (idx.out >= 0) out = amount(cells[idx.out]);
-    if (idx.in >= 0) inn = amount(cells[idx.in]);
-    if (idx.out < 0 && idx.amt >= 0) {
+  const zeroRows = [];
+
+  for (let r = head.row + 1; r < g.length; r++) {
+    const cells = g[r];
+    if (!cells || !cells.some(c => String(c).trim() !== '')) continue;
+    const dateCell = idx.date >= 0 ? cells[idx.date] : '';
+    let ts = normalizeTs(dateCell);
+    if (idx.time >= 0 && cells[idx.time] && !/[:]/.test(String(dateCell))) ts = normalizeTs(`${dateCell} ${cells[idx.time]}`);
+    if (!/^\d{4}-\d{2}-\d{2}/.test(ts)) continue;
+
+    let desc = idx.desc >= 0 ? cleanText(cells[idx.desc]) : '';
+    const memo = idx.memo >= 0 ? cleanText(cells[idx.memo]) : '';
+    const jeokyo = idx.jeokyo >= 0 ? cleanText(cells[idx.jeokyo]) : '';
+    if (!desc) desc = memo || jeokyo;
+
+    let out = 0;
+    let inn = 0;
+    if (idx.out >= 0) out = Math.abs(amount(cells[idx.out]));
+    if (idx.in >= 0) inn = Math.abs(amount(cells[idx.in]));
+    if (!out && !inn && idx.amt >= 0) {
       const v = amount(cells[idx.amt]);
-      if (v < 0) out = -v; else inn = v;
+      const dirRaw = idx.dir >= 0 ? String(cells[idx.dir] || '') : '';
+      if (/입금|수입|매출|충전|환급/.test(dirRaw)) inn = Math.abs(v);
+      else if (/출금|지출|매입|결제|승인|인출|사용/.test(dirRaw)) out = Math.abs(v);
+      else if (v < 0) out = Math.abs(v);
+      else inn = Math.abs(v);
     }
-    if (idx.dir >= 0 && inn === 0 && out === 0) {
-      const d = (cells[idx.dir] || '');
-      const v = amount(cells[idx.amt] >= 0 ? cells[idx.amt] : '0');
-      if (/입금|수입/.test(d)) inn = Math.abs(v); else if (/출금|지출/.test(d)) out = Math.abs(v);
+
+    if (/^(합계|총계|소계|누계|계)$/.test(desc)) continue;
+    if (!out && !inn) {
+      if (desc) zeroRows.push({ ts: ts, desc: desc });
+      continue;
     }
-    if (!out && !inn) continue;
-    rows.push({ ts: normalizeTs(cells[idx.date] || ''), desc, out: Math.abs(out), in: Math.abs(inn) });
+    rows.push({ ts: ts, desc: desc || '(내용 없음)', out: out, in: inn });
   }
-  if (!rows.length) return { error: '읽을 수 있는 거래 행이 없습니다' };
-  return { rows };
+
+  if (!rows.length) {
+    return { error: '읽을 수 있는 거래 행이 없습니다' + (zeroRows.length ? ` · 0원 ${zeroRows.length}건만 있습니다` : '') };
+  }
+  const period = meta.from ? (meta.from === meta.to ? meta.from : `${meta.from} ~ ${meta.to}`) : periodOfRows(rows);
+  return { rows: rows, zeroRows: zeroRows, period: period, meta: meta };
 }
 
-function splitLine(line, delim) {
-  const out = [];
-  let cur = '', q = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (q) {
-      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-      else if (ch === '"') q = false;
-      else cur += ch;
-    } else if (ch === '"') q = true;
-    else if (ch === delim) { out.push(cur); cur = ''; }
-    else cur += ch;
+/* 파일 읽기 결과(텍스트 또는 엑셀 시트들) → 통장·카드 거래 */
+function parseStatementAny(loaded) {
+  if (loaded.text != null) return parseTable(loaded.text);
+  let best = null;
+  const errs = [];
+  (loaded.grids || []).forEach(sh => {
+    const p = parseStatementGrid(sh.grid);
+    if (p && p.rows && p.rows.length) {
+      if (!best || p.rows.length > best.rows.length) { best = p; best.sheet = sh.name; }
+    } else {
+      errs.push(`${sh.name}: ${(p && p.error) || '읽을 수 있는 거래 행이 없습니다'}`);
+    }
+  });
+  if (best) return best;
+  const g0 = loaded.grids && loaded.grids[0];
+  if (g0) {
+    const b = parseBizGrid(g0.grid, state.mode, null, '');
+    if (b && b.rows && b.rows.length) return { error: '매입·매출(전자세금계산서) 파일로 보입니다 · 03 매입·매출 집계에 올려 주세요' };
   }
-  out.push(cur);
-  return out;
+  return { error: errs.length ? errs[0] : '시트에서 표를 찾지 못했습니다' };
 }
-function normHeader(h) {
-  return String(h || '').replace(/^\ufeff/, '').replace(/["'\s()\[\]]/g, '').replace(/원$/, '');
+
+/* 파일 읽기 결과 → 매입·매출 집계 */
+function parseBizAny(loaded, mode, forcedKind, nameHint) {
+  if (loaded.text != null) return parseBizTable(loaded.text, mode, forcedKind, nameHint);
+  let best = null;
+  const errs = [];
+  let bankLike = false;
+  (loaded.grids || []).forEach(sh => {
+    const p = parseBizGrid(sh.grid, mode, forcedKind, nameHint);
+    if (p && p.rows && p.rows.length) {
+      const score = p.rows.length * 10 + (p.hasPartner ? 5 : 0) + (p.meta && p.meta.company ? 1 : 0);
+      if (!best || score > best.score) { best = p; best.score = score; best.sheet = sh.name; }
+    } else {
+      errs.push(`${sh.name}: ${(p && p.error) || '읽을 수 있는 거래 행이 없습니다'}`);
+      const s = parseStatementGrid(sh.grid);
+      if (s && s.rows && s.rows.length) bankLike = true;
+    }
+  });
+  if (best) return best;
+  if (bankLike) return { error: '통장 거래내역 파일로 보입니다 · 02 자료(통장·카드)에 올려 주세요' };
+  return { error: errs.length ? errs[0] : '시트에서 표를 찾지 못했습니다' };
 }
+
 function amount(v) {
   let s = String(v == null ? '' : v).replace(/[₩원,\s]/g, '');
   if (!s) return 0;
@@ -1009,11 +1267,20 @@ function amount(v) {
   return neg ? -Math.abs(n) : n;
 }
 function normalizeTs(v) {
-  const s = String(v || '').trim().replace(/^"|"$/g, '');
-  const m = s.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})[ T]?(\d{1,2}:?\d{2})?/);
+  const s = String(v == null ? '' : v).trim().replace(/^"|"$/g, '');
+  let m = s.match(/(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+  if (!m) {
+    m = s.match(/^(\d{4})(\d{2})(\d{2})/);
+  }
+  if (!m) {
+    const m2 = s.match(/^(\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/);
+    if (m2) m = [m2[0], '20' + m2[1], m2[2], m2[3]];
+  }
   if (m) {
-    const hhmm = m[4] ? (m[4].includes(':') ? m[4] : m[4].slice(0, 2) + ':' + m[4].slice(2)) : '00:00';
-    return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')} ${hhmm}`;
+    const time = s.match(/(\d{1,2}):(\d{2})/);
+    const hh = time ? String(time[1]).padStart(2, '0') : '00';
+    const mi = time ? time[2] : '00';
+    return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')} ${hh}:${mi}`;
   }
   return s;
 }
@@ -1040,7 +1307,7 @@ function download(filename, text, mime) {
 }
 function fileBase(mode) {
   const book = state.data[mode];
-  const per = (book.meta && book.meta.period) || '2026-11';
+  const per = String((book.meta && book.meta.period) || '2026-11').replace(/\s*~\s*/g, '-');
   return `세무패스_${mode === 'corporate' ? '법인' : '개인'}_${per}`;
 }
 function dateOf(ts) {
@@ -1054,8 +1321,17 @@ function shortDate(ts) {
   return m ? `${Number(m[1])}.${String(m[2]).padStart(2, '0')}` : String(ts);
 }
 function periodLabel(p) {
-  const m = String(p || '').match(/(\d{4})-(\d{2})/);
-  return m ? `${m[1]}년 ${Number(m[2])}월` : String(p || '');
+  const fmt = t => {
+    const m = String(t || '').match(/(\d{4})-(\d{2})/);
+    return m ? `${m[1]}년 ${Number(m[2])}월` : '';
+  };
+  const parts = String(p || '').split('~').map(s => s.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    const a = fmt(parts[0]);
+    const b = fmt(parts[1]);
+    if (a && b) return `${a} ~ ${b}`;
+  }
+  return fmt(p) || String(p || '');
 }
 function vatLabel(v) {
   return { sales: '매출세액', deduct: '부가세 공제', deductHalf: '부가세 50% 공제', non: '부가세 불공제', none: '', excluded: '경비 제외' }[v] || '';
@@ -1517,19 +1793,21 @@ function init() {
   /* ── 매입·매출 집계 ────────────────────────────────────── */
   $$('[data-biz-sample]').forEach(b => b.addEventListener('click', () => loadBizSample(b.dataset.bizSample)));
 
-  $('#bizFileInput').addEventListener('change', e => {
+  $('#bizFileInput').addEventListener('change', async e => {
     const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    if (f.size > 8 * 1024 * 1024) { toast('8MB 이하 파일만 읽습니다'); e.target.value = ''; return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const forced = $('#bizKindSel').value === 'auto' ? null : $('#bizKindSel').value;
-      const parsed = parseBizTable(String(reader.result || ''), state.mode, forced);
-      if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
-      addBizRows(parsed, { name: f.name.replace(/\.[^.]+$/, ''), label: f.name });
-    };
-    reader.readAsText(f, 'utf-8');
     e.target.value = '';
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('8MB 이하 파일만 읽습니다'); return; }
+    try {
+      const loaded = await TPFile.read(f);
+      const forced = $('#bizKindSel').value === 'auto' ? null : $('#bizKindSel').value;
+      const parsed = parseBizAny(loaded, state.mode, forced, f.name);
+      if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
+      const name = (parsed.meta && parsed.meta.company) || f.name.replace(/\.[^.]+$/, '');
+      addBizRows(parsed, { name: name, label: f.name });
+    } catch (err) {
+      toast('읽지 못했습니다 · ' + ((err && err.message) || '파일 형식 확인'));
+    }
   });
 
   $('#bizPasteBtn').addEventListener('click', () => {
@@ -1598,19 +1876,26 @@ function init() {
     if (dl && dl.disabled) { toast('03에서 매입·매출 자료를 먼저 불러오세요'); }
   });
 
-  // 파일
-  $('#fileInput').addEventListener('change', e => {
+  // 파일 (CSV·TSV·TXT·엑셀 .xlsx/.xls)
+  $('#fileInput').addEventListener('change', async e => {
     const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    if (f.size > 8 * 1024 * 1024) { toast('8MB 이하 파일만 읽습니다'); e.target.value = ''; return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const parsed = parseTable(String(reader.result || ''));
-      if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
-      addParsedRows(parsed, { channel: $('#channelSel').value, name: f.name, label: f.name });
-    };
-    reader.readAsText(f, 'utf-8');
     e.target.value = '';
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('8MB 이하 파일만 읽습니다'); return; }
+    try {
+      const loaded = await TPFile.read(f);
+      const parsed = parseStatementAny(loaded);
+      if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
+      const bits = [];
+      if (loaded.encoding === 'euc-kr') bits.push('CP949 자동 변환');
+      if (parsed.zeroRows && parsed.zeroRows.length) bits.push(`0원 ${parsed.zeroRows.length}건 제외`);
+      addParsedRows(parsed, {
+        channel: $('#channelSel').value, name: f.name, label: f.name,
+        extra: bits.join(' · ')
+      });
+    } catch (err) {
+      toast('읽지 못했습니다 · ' + ((err && err.message) || '파일 형식 확인'));
+    }
   });
 
   // 붙여넣기
