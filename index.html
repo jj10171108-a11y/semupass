@@ -55,7 +55,7 @@
       <div class="steps-card">
         <p class="steps-kicker">이렇게 끝납니다</p>
         <ol class="steps">
-          <li><span class="st-no">01</span><div><b>통장·카드 내역 올리기</b><em>CSV 붙여넣기 또는 가상 샘플</em></div></li>
+          <li><span class="st-no">01</span><div><b>통장·카드·세금계산서 올리기</b><em>CSV 붙여넣기 또는 가상 샘플</em></div></li>
           <li><span class="st-no">02</span><div><b>애매한 것만 골라 답하기</b><em>회계 용어 없이 사장님 말로</em></div></li>
           <li><span class="st-no">03</span><div><b>세무사에게 그대로 전달</b><em>분개장 + 체크리스트 한 번에</em></div></li>
         </ol>
@@ -90,6 +90,17 @@
       <em>세무사 전달</em>
     </div>
   </section>
+
+  <!-- ── 화면 이동 탭 ──────────────────────────────────── -->
+  <nav class="secnav" aria-label="화면 이동">
+    <div class="wrap secnav-in">
+      <a class="navchip" href="#sim">01 절감 계산</a>
+      <a class="navchip" href="#ledger">02 자료</a>
+      <a class="navchip" href="#biz">03 매입·매출 집계</a>
+      <a class="navchip" href="#queue">04 확인</a>
+      <a class="navchip" href="#export">05 전달</a>
+    </div>
+  </nav>
 
   <!-- ── 01 절감 계산 ───────────────────────────────────── -->
   <section class="sec wrap" id="sim">
@@ -207,10 +218,74 @@
     </div>
   </section>
 
-  <!-- ── 03 확인 ────────────────────────────────────────── -->
-  <section class="sec wrap" id="queue">
+  <!-- ── 03 매입·매출 집계 ──────────────────────────────── -->
+  <section class="sec wrap" id="biz">
     <div class="sec-head">
       <span class="sec-no">03</span>
+      <div class="sec-tt">
+        <h2>월별 매입·매출 · 카테고리 집계</h2>
+        <p>홈택스 전자세금계산서·사업용 카드·현금영수증 CSV를 넣으면 월별 부가세 차액과 카테고리 비중을 바로 계산합니다.</p>
+      </div>
+      <p class="sec-state" id="bizState">샘플로 먼저 확인</p>
+    </div>
+
+    <div class="card biz-card">
+      <div class="loaders">
+        <div class="loader-group">
+          <p class="loader-cap">샘플 불러오기 (3개월)</p>
+          <div class="loader-btns">
+            <button class="btn sample" type="button" data-biz-sample="personal">
+              <span class="sb-tag">개인</span>가상 개인사업자 3개월 매입·매출
+            </button>
+            <button class="btn sample" type="button" data-biz-sample="corporate">
+              <span class="sb-tag">법인</span>가상 1인 법인 3개월 매입·매출
+            </button>
+          </div>
+          <p class="loader-note">전자세금계산서·사업용 카드·현금영수증 내역을 가상으로 구성했습니다.</p>
+        </div>
+
+        <div class="loader-group upload">
+          <p class="loader-cap">홈택스 CSV 넣기</p>
+          <div class="upload-row">
+            <label class="btn solid filebtn">
+              <input type="file" id="bizFileInput" accept=".csv,.tsv,.txt,text/csv,text/plain">
+              <span>파일 올리기</span>
+              <em>CSV · TSV</em>
+            </label>
+            <label class="sel">
+              <span>자료</span>
+              <select id="bizKindSel">
+                <option value="auto">자동 판별</option>
+                <option value="sales">매출</option>
+                <option value="purchase">매입</option>
+              </select>
+            </label>
+            <button class="btn ghost" type="button" id="bizPasteToggle" aria-expanded="false" aria-controls="bizPasteBox">붙여넣기</button>
+          </div>
+          <div class="paste" id="bizPasteBox" hidden>
+            <textarea id="bizPasteArea" rows="5" spellcheck="false"
+              placeholder="홈택스에서 내려받은 CSV를 그대로 붙여넣으세요.&#10;작성일자&#9;구분&#9;거래처명&#9;품목명&#9;공급가액&#9;세액&#9;합계금액&#10;2026-11-03&#9;매출&#9;(주)한빛상사&#9;인쇄물&#9;1,000,000&#9;100,000&#9;1,100,000"></textarea>
+            <div class="paste-foot">
+              <p>작성일자·거래처명·공급가액·세액·합계금액 열을 자동으로 찾습니다.</p>
+              <button class="btn dark sm" type="button" id="bizPasteBtn">집계에 추가</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="biz-body" id="bizBody"></div>
+
+      <div class="biz-foot">
+        <p class="biz-note" id="bizNote">매출세액 − 매입세액은 예상치입니다. 신고 전 세무사 확인을 거치세요. 모든 계산은 이 브라우저 안에서만 이루어집니다.</p>
+        <button class="btn dark" type="button" id="bizDownload" disabled>요약 CSV 내려받기</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 04 확인 ────────────────────────────────────────── -->
+  <section class="sec wrap" id="queue">
+    <div class="sec-head">
+      <span class="sec-no">04</span>
       <div class="sec-tt">
         <h2>사장님 확인이 필요한 것만</h2>
         <p id="qHelp">자료를 불러오면 확인할 항목만 골라서 보여드립니다.</p>
@@ -229,10 +304,10 @@
     <div class="queue-list" id="queueList"></div>
   </section>
 
-  <!-- ── 04 전달 ────────────────────────────────────────── -->
+  <!-- ── 05 전달 ────────────────────────────────────────── -->
   <section class="sec wrap" id="export">
     <div class="sec-head">
-      <span class="sec-no">04</span>
+      <span class="sec-no">05</span>
       <div class="sec-tt">
         <h2>세무사에게 전달</h2>
         <p id="expDesc">복식부기 분개장과 결산 체크리스트를 세무사에게 그대로 전달하세요.</p>
