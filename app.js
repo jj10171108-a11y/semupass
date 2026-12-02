@@ -41,7 +41,7 @@ function classify(row, mode) {
     if (r.dir && r.dir !== (isIn ? 'in' : 'out')) continue;
     if (!r.re.test(row.desc)) continue;
     if (r.q) return { q: r.q, rule: r.id };
-    return { auto: true, rule: r.id, code: r.code, vat: r.vat, evidence: r.evidence || '', memo: r.memo || '', risks: r.risks || [] };
+    return { auto: true, rule: r.id, code: r.code, vat: r.vat, evidence: r.evidence || '', memo: r.memo || '', risks: r.risks || [], group: r.group || '' };
   }
   return { q: 'unknown', rule: 'fallback' };
 }
@@ -55,7 +55,7 @@ function itemView(row, mode) {
   if (c.auto) {
     resolved = {
       code: c.code, vat: c.vat, evidence: c.evidence, memo: c.memo, risks: c.risks,
-      bucket: row.in > 0 ? 'revenue' : 'expense', auto: true, label: ''
+      bucket: row.in > 0 ? 'revenue' : 'expense', auto: true, label: '', group: c.group || ''
     };
   } else if (opt) {
     resolved = {
@@ -264,7 +264,7 @@ function renderLedger() {
           <span class="c-date">${esc(shortDate(it.row.ts))}</span>
           <span class="c-desc">${esc(it.row.desc)}<em>${esc(it.row.ch)}</em></span>
           <span class="c-amt num">${esc(won(it.total))}</span>
-          <span class="c-acc">${acc ? `<b>${esc(acc.name)}</b><em>${esc(acc.code === 'X' ? '경비 제외' : acc.code)}</em>` : '<b class="muted">미정</b><em>확인 후 결정</em>'}</span>
+          <span class="c-acc">${acc ? `<b>${esc(acc.name)}</b><em>${esc(acc.code === 'X' ? '경비 제외' : (it.resolved && it.resolved.group ? acc.code + ' · ' + it.resolved.group : acc.code))}</em>` : '<b class="muted">미정</b><em>확인 후 결정</em>'}</span>
           <span class="c-state"><i class="pill ${cls}">${label}</i></span>
         </li>`;
       }).join('')}
@@ -348,7 +348,8 @@ function renderQueue() {
         ${it.resolved.risks.length ? `<div class="rv-risks">${it.resolved.risks.map(r => `<span class="risk ${esc(r.level)}">${esc(r.text)}</span>`).join('')}</div>` : ''}
       </article>`;
     }
-    return `<article class="card review ${q.kind === 'risk' ? 'is-risk' : ''}" data-id="${esc(it.row.id)}">
+    const dense = q.dense || q.options.length > 4;
+    return `<article class="card review ${q.kind === 'risk' ? 'is-risk' : ''}${dense ? ' is-dense' : ''}" data-id="${esc(it.row.id)}">
       <div class="rv-head">
         <div class="rv-who">
           <i class="pill ${q.kind === 'risk' ? 'warn' : 'info'}">${esc(q.tag)}</i>
@@ -359,7 +360,7 @@ function renderQueue() {
       <h3 class="rv-title">${esc(q.title)}</h3>
       <p class="rv-ask">${q.ask(Object.assign({}, it.row, { total: it.total }))}</p>
       <p class="rv-why">${esc(q.why)}</p>
-      <div class="opts" role="group" aria-label="${esc(q.title)} 선택">
+      <div class="opts${dense ? ' two-col compact' : ''}" role="group" aria-label="${esc(q.title)} 선택">
         ${q.options.map((o, i) => `
           <button type="button" class="opt${o.risks && o.risks.some(r => r.level === 'danger') ? ' is-danger' : ''}"
             data-id="${esc(it.row.id)}" data-opt="${esc(o.id)}">
@@ -924,7 +925,17 @@ function addBizRows(parsed, opts) {
   state.bizMonth[m] = 'all';
   persist();
   renderChrome();
-  toast(`${parsed.rows.length}건을 집계에 추가했습니다 · 총 ${book.rows.length}건`);
+  const failTxt = opts.fails && opts.fails.length ? ` · 실패 ${opts.fails.length}개(${opts.fails.join(', ')})` : '';
+  if (opts.files && opts.files > 1) {
+    const sc = parsed.rows.filter(r => r.kind === 'sales').length;
+    const pc = parsed.rows.filter(r => r.kind === 'purchase').length;
+    const parts = [];
+    if (sc) parts.push(`매출 ${sc}건`);
+    if (pc) parts.push(`매입 ${pc}건`);
+    toast(`${opts.files}개 파일 반영 (${(parts.join(' · ') || parsed.rows.length + '건')} 추가) · 총 ${book.rows.length}건${failTxt}`);
+  } else {
+    toast(`${parsed.rows.length}건을 집계에 추가했습니다 · 총 ${book.rows.length}건${failTxt}`);
+  }
   const sec = document.getElementById('biz');
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -1028,8 +1039,13 @@ function addParsedRows(parsed, opts) {
   state.filter[m] = 'all';
   persist();
   renderChrome();
-  const extra = opts.extra ? ' · ' + opts.extra : '';
-  toast(`${parsed.rows.length}건을 추가했습니다${extra} · ${start} → ${book.rows.length}건`);
+  const extra = [opts.extra, opts.fails && opts.fails.length ? `실패 ${opts.fails.length}개(${opts.fails.join(', ')})` : ''].filter(Boolean).join(' · ');
+  const extraTxt = extra ? ' · ' + extra : '';
+  if (opts.files && opts.files > 1) {
+    toast(`${opts.files}개 파일 반영 · ${parsed.rows.length}건 추가${extraTxt} · ${start} → ${book.rows.length}건`);
+  } else {
+    toast(`${parsed.rows.length}건을 추가했습니다${extraTxt} · ${start} → ${book.rows.length}건`);
+  }
   document.getElementById('queue').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1345,7 +1361,7 @@ function postingsOf(it) {
   const r = it.resolved;
   if (!r) return [{ code: '999', dr: total, cr: 0 }, { code: counter, dr: 0, cr: total }];
   if (isIn) {
-    if (r.bucket === 'revenue' || r.code === '401') {
+    if (r.vat === 'sales') {
       const v = vatSplit(total);
       return [{ code: '103', dr: total, cr: 0 }, { code: '401', dr: 0, cr: v.supply }, { code: '208', dr: 0, cr: v.vat }];
     }
@@ -1407,8 +1423,12 @@ function personalRow(it) {
   const ae = acct(r.code);
   o.acct = r.code === 'X' ? '가사경비' : `${r.code} ${ae.name}`;
   if (r.bucket === 'revenue') {
-    const v = vatSplit(total);
-    o.rev = v.supply; o.vat = v.vat;
+    if (r.vat === 'sales') {
+      const v = vatSplit(total);
+      o.rev = v.supply; o.vat = v.vat;
+    } else {
+      o.rev = total;            // 이자수익처럼 부가세가 없는 수입
+    }
   } else if (r.bucket === 'excluded') {
     o.excl = total;
   } else {
@@ -1460,8 +1480,8 @@ function reportData(mode) {
   const book = state.data[mode];
   const sum = fn => items.reduce((a, it) => a + (fn(it) || 0), 0);
   if (mode === 'corporate') {
-    const revenue = sum(it => it.resolved && it.resolved.bucket === 'revenue' ? vatSplit(it.total).supply : 0);
-    const revenueVat = sum(it => it.resolved && it.resolved.bucket === 'revenue' ? vatSplit(it.total).vat : 0);
+    const revenue = sum(it => it.resolved && it.resolved.bucket === 'revenue' ? (it.resolved.vat === 'sales' ? vatSplit(it.total).supply : it.total) : 0);
+    const revenueVat = sum(it => it.resolved && it.resolved.bucket === 'revenue' && it.resolved.vat === 'sales' ? vatSplit(it.total).vat : 0);
     const expItems = items.filter(it => it.resolved && it.row.out > 0 && acct(it.resolved.code).type === '비용');
     const expense = expItems.reduce((a, it) => a + it.total, 0);
     const vatDeduct = sum(it => it.resolved && (it.resolved.vat === 'deduct' || it.resolved.vat === 'non' || it.resolved.vat === 'deductHalf') && it.row.out > 0
@@ -1500,8 +1520,8 @@ function reportData(mode) {
       sub: '복식부기 분개장과 함께 전달하는 체크리스트'
     };
   }
-  const revenue = sum(it => it.resolved && it.resolved.bucket === 'revenue' ? vatSplit(it.total).supply : 0);
-  const revenueVat = sum(it => it.resolved && it.resolved.bucket === 'revenue' ? vatSplit(it.total).vat : 0);
+  const revenue = sum(it => it.resolved && it.resolved.bucket === 'revenue' ? (it.resolved.vat === 'sales' ? vatSplit(it.total).supply : it.total) : 0);
+  const revenueVat = sum(it => it.resolved && it.resolved.bucket === 'revenue' && it.resolved.vat === 'sales' ? vatSplit(it.total).vat : 0);
   const expense = sum(it => it.resolved && it.resolved.bucket === 'expense' && it.row.out > 0 ? it.total : 0);
   const excluded = sum(it => it.resolved && it.resolved.bucket === 'excluded' && it.row.out > 0 ? it.total : 0);
   const vatDeduct = sum(it => {
@@ -1794,20 +1814,33 @@ function init() {
   $$('[data-biz-sample]').forEach(b => b.addEventListener('click', () => loadBizSample(b.dataset.bizSample)));
 
   $('#bizFileInput').addEventListener('change', async e => {
-    const f = e.target.files && e.target.files[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!f) return;
-    if (f.size > 8 * 1024 * 1024) { toast('8MB 이하 파일만 읽습니다'); return; }
-    try {
-      const loaded = await TPFile.read(f);
-      const forced = $('#bizKindSel').value === 'auto' ? null : $('#bizKindSel').value;
-      const parsed = parseBizAny(loaded, state.mode, forced, f.name);
-      if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
-      const name = (parsed.meta && parsed.meta.company) || f.name.replace(/\.[^.]+$/, '');
-      addBizRows(parsed, { name: name, label: f.name });
-    } catch (err) {
-      toast('읽지 못했습니다 · ' + ((err && err.message) || '파일 형식 확인'));
+    if (!files.length) return;
+    const forced = $('#bizKindSel').value === 'auto' ? null : $('#bizKindSel').value;
+    const ok = [];
+    const fails = [];
+    for (const f of files) {
+      if (f.size > 8 * 1024 * 1024) { fails.push(`${f.name}(8MB 초과)`); continue; }
+      try {
+        const loaded = await TPFile.read(f);
+        const parsed = parseBizAny(loaded, state.mode, forced, f.name);
+        if (!parsed || parsed.error) { fails.push(`${f.name}(${(parsed && parsed.error) || '형식 확인'})`); continue; }
+        ok.push({ parsed, name: f.name });
+      } catch (err) {
+        fails.push(`${f.name}(${(err && err.message) || '형식 확인'})`);
+      }
     }
+    if (!ok.length) { toast('읽지 못했습니다 · ' + fails.join(' · ')); return; }
+    const rows = ok.reduce((a, p) => a.concat(p.parsed.rows), []);
+    const first = ok[0];
+    const name = (first.parsed.meta && first.parsed.meta.company) || first.name.replace(/\.[^.]+$/, '');
+    addBizRows({ rows: rows, meta: first.parsed.meta || {} }, {
+      name: name,
+      label: ok.length > 1 ? `${ok.length}개 파일` : first.name,
+      files: ok.length,
+      fails: fails
+    });
   });
 
   $('#bizPasteBtn').addEventListener('click', () => {
@@ -1878,24 +1911,37 @@ function init() {
 
   // 파일 (CSV·TSV·TXT·엑셀 .xlsx/.xls)
   $('#fileInput').addEventListener('change', async e => {
-    const f = e.target.files && e.target.files[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!f) return;
-    if (f.size > 8 * 1024 * 1024) { toast('8MB 이하 파일만 읽습니다'); return; }
-    try {
-      const loaded = await TPFile.read(f);
-      const parsed = parseStatementAny(loaded);
-      if (!parsed || parsed.error) { toast('읽지 못했습니다 · ' + ((parsed && parsed.error) || '형식 확인')); return; }
-      const bits = [];
-      if (loaded.encoding === 'euc-kr') bits.push('CP949 자동 변환');
-      if (parsed.zeroRows && parsed.zeroRows.length) bits.push(`0원 ${parsed.zeroRows.length}건 제외`);
-      addParsedRows(parsed, {
-        channel: $('#channelSel').value, name: f.name, label: f.name,
-        extra: bits.join(' · ')
-      });
-    } catch (err) {
-      toast('읽지 못했습니다 · ' + ((err && err.message) || '파일 형식 확인'));
+    if (!files.length) return;
+    const ok = [];
+    const fails = [];
+    const bits = new Set();
+    for (const f of files) {
+      if (f.size > 8 * 1024 * 1024) { fails.push(`${f.name}(8MB 초과)`); continue; }
+      try {
+        const loaded = await TPFile.read(f);
+        const parsed = parseStatementAny(loaded);
+        if (!parsed || parsed.error) { fails.push(`${f.name}(${(parsed && parsed.error) || '형식 확인'})`); continue; }
+        if (loaded.encoding === 'euc-kr') bits.add('CP949 자동 변환');
+        if (parsed.zeroRows && parsed.zeroRows.length) bits.add(`0원 ${parsed.zeroRows.length}건 제외`);
+        ok.push({ parsed, name: f.name });
+      } catch (err) {
+        fails.push(`${f.name}(${(err && err.message) || '파일 형식 확인'})`);
+      }
     }
+    if (!ok.length) { toast('읽지 못했습니다 · ' + fails.join(' · ')); return; }
+    const rows = ok.reduce((a, p) => a.concat(p.parsed.rows), []);
+    const first = ok[0];
+    const merged = { rows: rows, meta: first.parsed.meta || {}, period: first.parsed.period || periodOfRows(rows) };
+    addParsedRows(merged, {
+      channel: $('#channelSel').value,
+      name: ok.length > 1 ? `${ok.length}개 파일` : first.name,
+      label: ok.length > 1 ? `${ok.length}개 파일` : first.name,
+      extra: Array.from(bits).join(' · '),
+      files: ok.length,
+      fails: fails
+    });
   });
 
   // 붙여넣기

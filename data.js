@@ -61,6 +61,7 @@ const ACCOUNTS = [
   { code: '837', name: '사무용품비', type: '비용' },
   { code: '841', name: '지급수수료', type: '비용' },
   { code: '851', name: '보험료', type: '비용' },
+  { code: '901', name: '이자수익', type: '수익' },
   { code: '999', name: '미확인', type: '미정' }
 ];
 const ACC = Object.fromEntries(ACCOUNTS.map(a => [a.code, a]));
@@ -151,8 +152,12 @@ const RULES = {
       code: '833', vat: 'none', evidence: '해외결제 영수증', memo: '국외 결제 — 매입세액 없음' },
     { id: 'ad',        re: /네이버|검색광고|쿠팡 애즈|애즈|광고/,
       code: '833', vat: 'deduct', evidence: '세금계산서(전자)', memo: '매입세액 공제' },
-    { id: 'delivery',  re: /택배|대한통운|한진|로젠/,
-      code: '823', vat: 'deduct', evidence: '카드전표', memo: '매입세액 공제' },
+    { id: 'delivery',  re: /택배|대한통운|한진|로젠|경동|물류|화물|운송|퀵/,
+      code: '823', vat: 'deduct', evidence: '카드전표', memo: '택배·화물·배송 — 매입세액 공제', group: '물류·운반비' },
+    { id: 'utility',   re: /한전|한국전력|전기요금|도시가스|가스|수도요금|상하수도|수도/,
+      code: '834', vat: 'deduct', evidence: '세금계산서(전자)', memo: '전기·가스·수도 — 매입세액 공제', group: '세금·공과금' },
+    { id: 'tax',       re: /국세|지방세|부가세|원천세|세무서|구청|주민세|재산세|자동차세/,
+      code: '835', vat: 'none', evidence: '납부확인서·고지서', memo: '면세·공과금 — 예수금 정산 여부 세무사 확인', group: '세금·공과금' },
     { id: 'packing',   re: /포장재|박스|완충재/,
       code: '828', vat: 'deduct', evidence: '카드전표', memo: '매입세액 공제' },
     { id: 'purchase',  re: /사입|원단|도매|매입/,
@@ -183,6 +188,8 @@ const RULES = {
       code: '851', vat: 'none', evidence: '보험료 납부확인서', memo: '회사 부담분' },
     { id: 'ad',        re: /네이버|검색광고|광고|메타|구글애즈/,
       code: '833', vat: 'deduct', evidence: '세금계산서(전자)', memo: '매입세액 공제' },
+    { id: 'logistics', re: /택배|대한통운|한진|로젠|경동|물류|화물|운송|퀵/,
+      code: '823', vat: 'deduct', evidence: '세금계산서(전자)·카드전표', memo: '택배·화물·배송 — 매입세액 공제', group: '물류·운반비' },
     { id: 'telecom',   re: /통신|SKT|SK텔레콤|KT|LGU|유플러스|휴대폰|인터넷/,
       code: '815', vat: 'deduct', evidence: '세금계산서(전자)', memo: '업무용 회선' },
     { id: 'vehicle',   re: /주유|주유소|정비|엔진오일|타이어|세차|주차/, q: 'vehicle' },
@@ -190,8 +197,10 @@ const RULES = {
     { id: 'gift',      re: /백화점|선물|상품권/, q: 'gift' },
     { id: 'coffee',    re: /스타벅스|카페|커피|투썸|메가커피/, q: 'coffee' },
     { id: 'store',     re: /GS25|CU|편의점|세븐일레븐/, q: 'store' },
-    { id: 'utility',   re: /한국전력|전기요금|가스|수도/,
-      code: '834', vat: 'deduct', evidence: '세금계산서(전자)', memo: '매입세액 공제' },
+    { id: 'utility',   re: /한전|한국전력|전기요금|도시가스|가스|수도요금|상하수도|수도/,
+      code: '834', vat: 'deduct', evidence: '세금계산서(전자)', memo: '전기·가스·수도 — 매입세액 공제', group: '세금·공과금' },
+    { id: 'tax',       re: /국세|지방세|부가세|원천세|세무서|구청|주민세|재산세|자동차세/,
+      code: '835', vat: 'none', evidence: '납부확인서·고지서', memo: '면세·공과금 — 예수금 정산 여부 세무사 확인', group: '세금·공과금' },
     { id: 'rent',      re: /월세|임대|임차/,
       code: '826', vat: 'deduct', evidence: '세금계산서 또는 계약서', memo: '매입세액 공제(사업자 임대인)' },
     { id: 'taxi',      re: /택시|카카오T/,
@@ -300,25 +309,35 @@ const QUESTIONS = {
     },
     incoming: {
       kind: 'risk', tag: '입금',
-      title: '정체를 모르는 입금',
+      title: '입금 성격 확인',
       ask: t => `${cleanMerchant(t.desc)} ${won(t.in)}이 들어왔어요. 이 돈은 무엇인가요?`,
-      why: '판매 대금인데 신고가 안 되면 나중에 부가세·소득세 문제가 됩니다. 내 돈을 옮긴 것이라면 수입이 아닙니다.',
+      why: '판매 대금인데 신고가 안 되면 나중에 부가세·소득세 문제가 됩니다. 내 돈을 옮겼거나 돌려받은 돈이라면 수입이 아닙니다.',
+      dense: true,
       options: [
-        { id: 'sales', label: '판매 대금', bucket: 'revenue', hint: '매출 — 신고 대상', code: '401', vat: 'sales', evidence: '정산내역·세금계산서', risks: [{ level: 'warn', text: '증빙 확인' }] },
-        { id: 'personal', label: '내 다른 계좌에서 옮김', bucket: 'excluded', hint: '수입 아님 — 제외', code: 'X', vat: 'excluded', evidence: '이체 내역', risks: [] },
-        { id: 'deposit', label: '보증금·빌린 돈', bucket: 'excluded', hint: '수입 아님 — 돌려줄 돈', code: 'X', vat: 'excluded', evidence: '입금 메모', risks: [] }
+        { id: 'sales', label: '거래처 매출 입금', bucket: 'revenue', hint: '매출·세금계산서 확인', code: '401', vat: 'sales', evidence: '세금계산서·정산내역', risks: [{ level: 'warn', text: '증빙 확인' }] },
+        { id: 'receivable', label: '외상매출금 회수', bucket: 'excluded', hint: '이미 판 매출 대금 — 수입 아님', code: '108', vat: 'none', evidence: '세금계산서·거래처 대사', risks: [] },
+        { id: 'personal', label: '대표 개인 자금 투입', bucket: 'excluded', hint: '내 돈을 넣음 — 수입 아님', code: 'X', vat: 'excluded', evidence: '이체 내역', risks: [] },
+        { id: 'refund', label: '부가세·국세 환급', bucket: 'excluded', hint: '낸 세금 돌려받음 — 수입 아님', code: '135', vat: 'none', evidence: '환급 통지', risks: [] },
+        { id: 'interest', label: '이자·기타 수입', bucket: 'revenue', hint: '이자수익 — 부가세 없음', code: '901', vat: 'none', evidence: '이자 계산서', risks: [] }
       ]
     },
     unknown: {
       kind: 'check', tag: '미분류',
       title: '분류가 안 된 거래',
       ask: t => `${cleanMerchant(t.desc)} ${won(t.total)}. 어떤 성격의 지출인가요?`,
-      why: '자주 쓰는 항목 중 가장 가까운 것을 골라주세요. 나머지는 세무사가 마무리합니다.',
+      why: '실무에서 자주 쓰는 보기입니다. 가장 가까운 것을 고르면 계정이 잡히고, 애매하면 기타·세무사 확인으로 남깁니다.',
+      dense: true,
       options: [
-        { id: 'supplies', label: '사무용품·소모품', bucket: 'expense', hint: '사무용품비', code: '837', vat: 'deduct', evidence: '카드전표', risks: [] },
-        { id: 'staff', label: '직원 복지', bucket: 'expense', hint: '복리후생비', code: '811', vat: 'deduct', evidence: '카드전표', risks: [] },
-        { id: 'client', label: '거래처 접대', bucket: 'expense', hint: '접대비', code: '813', vat: 'deduct', evidence: '카드전표', risks: [{ level: 'warn', text: '접대비 한도' }] },
-        { id: 'fee', label: '수수료·기타', bucket: 'expense', hint: '지급수수료', code: '841', vat: 'none', evidence: '영수증', risks: [] }
+        { id: 'purchase', label: '거래처 매입 · 원재료', bucket: 'expense', hint: '상품매입·원가로 경비 처리', code: '451', vat: 'deduct', evidence: '세금계산서·현금영수증', risks: [] },
+        { id: 'logistics', label: '물류 · 운반비', bucket: 'expense', hint: '택배·화물·배송', code: '823', vat: 'deduct', evidence: '세금계산서·카드전표', risks: [] },
+        { id: 'tax', label: '세금 · 공과금', bucket: 'expense', hint: '세금과공과·수도광열비 — 한전·가스·국세·지방세·4대보험', code: '835', vat: 'none', evidence: '납부확인서·고지서', risks: [] },
+        { id: 'supplies', label: '사무용품 · 소모품', bucket: 'expense', hint: '소모품비 — 사무용품·포장·비품', code: '828', vat: 'deduct', evidence: '카드전표', risks: [] },
+        { id: 'staff', label: '직원 복지 · 식비', bucket: 'expense', hint: '복리후생비 — 직원 간식·회식', code: '811', vat: 'deduct', evidence: '카드전표 + 참석자', risks: [] },
+        { id: 'client', label: '거래처 접대', bucket: 'expense', hint: '접대비 — 연간 한도 적용', code: '813', vat: 'deduct', evidence: '카드전표 + 거래처', risks: [{ level: 'warn', text: '접대비 한도' }] },
+        { id: 'vehicle', label: '차량 · 유류 · 여비', bucket: 'expense', hint: '차량유지비·여비교통비 — 승용차는 부가세 불공제', code: '822', vat: 'non', evidence: '카드전표', risks: [{ level: 'warn', text: '부가세 불공제' }] },
+        { id: 'rentfee', label: '임차 · 통신 · 수수료', bucket: 'expense', hint: '지급임차료·지급수수료·통신비', code: '841', vat: 'none', evidence: '세금계산서·계약서', risks: [] },
+        { id: 'private', label: '사업 무관 가사경비', bucket: 'excluded', hint: '경비 제외 — 생활비', code: 'X', vat: 'excluded', evidence: '—', risks: [] },
+        { id: 'etc', label: '기타 · 세무사 확인', bucket: 'expense', hint: '미확인(999)으로 남김', code: '999', vat: 'none', evidence: '—', risks: [{ level: 'warn', text: '세무사 확인' }] }
       ]
     }
   },
@@ -392,25 +411,36 @@ const QUESTIONS = {
     },
     'incoming-unknown': {
       kind: 'risk', tag: '입금',
-      title: '정체를 모르는 입금',
+      title: '입금 성격 확인',
       ask: t => `${cleanMerchant(t.desc)} ${won(t.in)}이 들어왔어요. 이 돈은 무엇인가요?`,
-      why: '매출인데 세금계산서를 안 끊었으면 나중에 부가세·법인세 문제가 됩니다. 빌려준 돈을 돌려받은 것이라면 매출이 아닙니다.',
+      why: '매출인데 세금계산서를 안 끊었으면 나중에 부가세·법인세 문제가 됩니다. 빌려준 돈을 돌려받았거나 대표가 넣은 돈이라면 매출이 아닙니다.',
+      dense: true,
       options: [
-        { id: 'sales', label: '매출 대금', bucket: 'revenue', hint: '세금계산서 발행 여부 확인', code: '401', vat: 'sales', evidence: '세금계산서(확인 필요)', risks: [{ level: 'warn', text: '세금계산서 미발행 확인' }] },
-        { id: 'recover', label: '빌려준 돈 회수', bucket: 'expense', hint: '가지급금 회수 — 매출 아님', code: '134', vat: 'none', evidence: '대여·회수 내역', risks: [] },
-        { id: 'deposit', label: '보증금·기타', bucket: 'expense', hint: '가수금 — 돌려줄 돈', code: '254', vat: 'none', evidence: '입금 메모', risks: [] }
+        { id: 'sales', label: '거래처 매출 입금', bucket: 'revenue', hint: '매출·세금계산서 확인', code: '401', vat: 'sales', evidence: '세금계산서(확인 필요)', risks: [{ level: 'warn', text: '세금계산서 미발행 확인' }] },
+        { id: 'receivable', label: '외상매출금 회수', bucket: 'expense', hint: '이미 판 매출 대금 — 매출 아님', code: '108', vat: 'none', evidence: '세금계산서·거래처 대사', risks: [] },
+        { id: 'deposit', label: '대표자 입금 (가수금)', bucket: 'expense', hint: '대표가 넣은 돈 — 돌려줄 돈', code: '254', vat: 'none', evidence: '이체 내역', risks: [] },
+        { id: 'recover', label: '빌려준 돈 회수 (가지급금)', bucket: 'expense', hint: '가지급금 회수 — 매출 아님', code: '134', vat: 'none', evidence: '대여·회수 내역', risks: [] },
+        { id: 'refund', label: '부가세·국세 환급', bucket: 'expense', hint: '낸 세금 돌려받음 — 매출 아님', code: '135', vat: 'none', evidence: '환급 통지', risks: [] },
+        { id: 'interest', label: '이자·기타 수입', bucket: 'revenue', hint: '이자수익 — 부가세 없음', code: '901', vat: 'none', evidence: '이자 계산서', risks: [] }
       ]
     },
     unknown: {
       kind: 'check', tag: '미분류',
       title: '분류가 안 된 거래',
       ask: t => `${cleanMerchant(t.desc)} ${won(t.total)}. 어떤 성격의 지출인가요?`,
-      why: '자주 쓰는 항목 중 가장 가까운 것을 골라주세요. 나머지는 세무사가 마무리합니다.',
+      why: '실무에서 자주 쓰는 보기입니다. 가장 가까운 것을 고르면 계정이 잡히고, 애매하면 기타·세무사 확인으로 남깁니다.',
+      dense: true,
       options: [
-        { id: 'supplies', label: '사무용품·소모품', bucket: 'expense', hint: '사무용품비', code: '837', vat: 'deduct', evidence: '카드전표', risks: [] },
-        { id: 'staff', label: '직원 복지', bucket: 'expense', hint: '복리후생비', code: '811', vat: 'deduct', evidence: '카드전표', risks: [] },
-        { id: 'client', label: '거래처 접대', bucket: 'expense', hint: '접대비', code: '813', vat: 'deduct', evidence: '카드전표', risks: [{ level: 'warn', text: '접대비 한도' }] },
-        { id: 'fee', label: '수수료·기타', bucket: 'expense', hint: '지급수수료', code: '841', vat: 'none', evidence: '영수증', risks: [] }
+        { id: 'purchase', label: '거래처 매입 · 원재료', bucket: 'expense', hint: '원재료·상품매입으로 경비 처리', code: '451', vat: 'deduct', evidence: '세금계산서·현금영수증', risks: [] },
+        { id: 'logistics', label: '물류 · 운반비', bucket: 'expense', hint: '택배·화물·배송', code: '823', vat: 'deduct', evidence: '세금계산서·카드전표', risks: [] },
+        { id: 'tax', label: '세금 · 공과금', bucket: 'expense', hint: '세금과공과·수도광열비 — 한전·가스·국세·지방세·4대보험', code: '835', vat: 'none', evidence: '납부확인서·고지서', risks: [] },
+        { id: 'supplies', label: '사무용품 · 소모품', bucket: 'expense', hint: '소모품비 — 사무용품·포장·비품', code: '828', vat: 'deduct', evidence: '카드전표', risks: [] },
+        { id: 'staff', label: '직원 복지 · 식비', bucket: 'expense', hint: '복리후생비 — 직원 간식·회식', code: '811', vat: 'deduct', evidence: '카드전표 + 참석자', risks: [] },
+        { id: 'client', label: '거래처 접대', bucket: 'expense', hint: '접대비 — 연간 한도 적용', code: '813', vat: 'deduct', evidence: '카드전표 + 거래처', risks: [{ level: 'warn', text: '접대비 한도' }] },
+        { id: 'vehicle', label: '차량 · 유류 · 여비', bucket: 'expense', hint: '차량유지비·여비교통비 — 승용차는 부가세 불공제', code: '822', vat: 'non', evidence: '카드전표', risks: [{ level: 'warn', text: '부가세 불공제' }] },
+        { id: 'rentfee', label: '임차 · 통신 · 수수료', bucket: 'expense', hint: '지급임차료·지급수수료·통신비', code: '841', vat: 'none', evidence: '세금계산서·계약서', risks: [] },
+        { id: 'owner', label: '가지급금 · 대표자 정산', bucket: 'expense', hint: '대표 개인 사용 — 세무사 확인 필요', code: '134', vat: 'none', evidence: '인출·사용 내역', risks: [{ level: 'danger', text: '가지급금 인정이자' }] },
+        { id: 'etc', label: '기타 · 세무사 확인', bucket: 'expense', hint: '미확인(999)으로 남김', code: '999', vat: 'none', evidence: '—', risks: [{ level: 'warn', text: '세무사 확인' }] }
       ]
     }
   }
@@ -534,16 +564,16 @@ const BIZ_RULES = {
       { re: /인스타|메타|페이스북|구글애즈|해외결제/, cat: 'p_ad_overseas' },
       { re: /수수료|스마트스토어|플랫폼/, cat: 'p_platform' },
       { re: /검색광고|광고|애즈/, cat: 'p_ad' },
-      { re: /택배|대한통운|한진|로젠|운송/, cat: 'p_delivery' },
+      { re: /택배|대한통운|한진|로젠|경동|물류|화물|운송|퀵/, cat: 'p_delivery' },
       { re: /월세|임대|임차/, cat: 'p_rent' },
       { re: /통신|SK텔레콤|KT|LGU|인터넷|휴대폰/, cat: 'p_telecom' },
       { re: /주유|정비|엔진오일|타이어|주차|세차/, cat: 'p_vehicle' },
       { re: /문구|사무용품|다이소|소모품/, cat: 'p_office' },
       { re: /한우|식당|갈비|횟집|레스토랑|접대/, cat: 'p_meal' },
       { re: /간식|커피|복리후생|직원/, cat: 'p_welfare' },
-      { re: /한국전력|전기|수도|가스|광열/, cat: 'p_utility' },
+      { re: /한전|한국전력|전기|수도|가스|광열/, cat: 'p_utility' },
       { re: /보험/, cat: 'p_insurance' },
-      { re: /세금|공과|면허|등록/, cat: 'p_tax' },
+      { re: /국세|지방세|부가세|원천세|4대보험|세금|공과|면허|등록/, cat: 'p_tax' },
       { re: /사입|원단|도매|원재료|부자재|상품/, cat: 'p_buy_goods' }
     ]
   },
@@ -557,16 +587,16 @@ const BIZ_RULES = {
       { re: /외주|가공|디자인팩토리|제작/, cat: 'c_outsourcing' },
       { re: /백화점|선물|상품권/, cat: 'c_gift' },
       { re: /한우|식당|갈비|레스토랑|접대/, cat: 'c_meal' },
-      { re: /택배|대한통운|한진|로젠|운반|화물/, cat: 'c_freight' },
+      { re: /택배|대한통운|한진|로젠|경동|운반|물류|화물|운송|퀵/, cat: 'c_freight' },
       { re: /검색광고|광고|애즈/, cat: 'c_ad' },
       { re: /월세|임대|임차/, cat: 'c_rent' },
       { re: /통신|SK텔레콤|KT|LGU|인터넷/, cat: 'c_telecom' },
       { re: /주유|정비|엔진오일|타이어|주차|세차/, cat: 'c_vehicle' },
       { re: /문구|사무용품/, cat: 'c_supplies' },
-      { re: /한국전력|전기|수도|가스|광열/, cat: 'c_utility' },
+      { re: /한전|한국전력|전기|수도|가스|광열/, cat: 'c_utility' },
       { re: /보험/, cat: 'c_insurance' },
       { re: /수수료|구독|소프트웨어|Adobe/, cat: 'c_fee' },
-      { re: /세금|공과/, cat: 'c_tax' },
+      { re: /국세|지방세|부가세|원천세|4대보험|세금|공과/, cat: 'c_tax' },
       { re: /사입|도매|상품/, cat: 'c_goods' }
     ]
   }
