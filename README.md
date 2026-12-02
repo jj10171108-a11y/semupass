@@ -157,7 +157,7 @@ LD_LIBRARY_PATH=/workspace/.libs/usr/lib/x86_64-linux-gnu:/workspace/.libs/root/
 PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers python3 tools/e2e.py
 ```
 
-- **259/259 통과**, 콘솔 에러 0, 페이지 예외 0, 외부 요청 0 (실물 우리은행 `.xlsx`·홈택스 `.xls` 포함)
+- **329/329 통과**, 콘솔 에러 0, 페이지 예외 0, 외부 요청 0 (실물 우리은행 `.xlsx`·홈택스 `.xls`, 다중 파일 동시 업로드, 확인 카드 보기 10개 포함)
 - 결과: `test-output/e2e-run.log`, `test-output/e2e-results.json`, 내려받은 산출물 `test-output/downloads/`
 - 스크린샷: `screenshots/` (데스크톱 1280×800 / 모바일 390×844), 상세는 `TEST-REPORT.md`
 
