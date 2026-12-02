@@ -360,7 +360,7 @@ function renderQueue() {
       <h3 class="rv-title">${esc(q.title)}</h3>
       <p class="rv-ask">${q.ask(Object.assign({}, it.row, { total: it.total }))}</p>
       <p class="rv-why">${esc(q.why)}</p>
-      <div class="opts${dense ? ' two-col compact' : ''}" role="group" aria-label="${esc(q.title)} 선택">
+      <div class="opts${dense ? ' two-col compact' : ''}${dense && q.options.length % 2 ? ' odd-last' : ''}" role="group" aria-label="${esc(q.title)} 선택">
         ${q.options.map((o, i) => `
           <button type="button" class="opt${o.risks && o.risks.some(r => r.level === 'danger') ? ' is-danger' : ''}"
             data-id="${esc(it.row.id)}" data-opt="${esc(o.id)}">
