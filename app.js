@@ -621,16 +621,21 @@ function renderBiz() {
   };
 
   const detailRows = book.rows.slice().sort((a, b) => String(b.d).localeCompare(String(a.d)) || String(a.id).localeCompare(String(b.id)));
-  const detail = detailRows.map(r => `
-    <div class="bd-row" data-biz-row="${esc(r.id)}">
+  const adjCount = book.rows.filter(r => r.adj || r.supply < 0 || r.supply + r.vat < 0).length;
+  const detail = detailRows.map(r => {
+    const net = r.supply + r.vat;
+    const adj = r.adj || r.supply < 0 || net < 0;
+    return `
+    <div class="bd-row${adj ? ' adj' : ''}" data-biz-row="${esc(r.id)}">
       <span class="bd-date">${esc(r.d)}</span>
       <span class="bd-kind ${r.kind}">${r.kind === 'sales' ? '매출' : '매입'}</span>
-      <span class="bd-name"><b>${esc(r.p)}</b><em>${esc(r.i || '—')} · ${esc(r.src)}</em></span>
-      <span class="bd-amt num">${esc(won(r.supply + r.vat))}</span>
+      <span class="bd-name"><b>${esc(r.p)}${adj ? '<i class="mini adj">수정·차감</i>' : ''}</b><em>${esc(r.i || '—')} · ${esc(r.src)}</em></span>
+      <span class="bd-amt num${net < 0 ? ' neg' : ''}">${esc(won(net))}</span>
       <select class="bd-sel" data-cat-row="${esc(r.id)}" aria-label="${esc(r.p)} 카테고리">
         ${bizCatOptions(m, r.kind, bizRowCat(m, r))}
       </select>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   body.innerHTML = `
     <div class="biz-meta">
@@ -638,6 +643,7 @@ function renderBiz() {
       <span class="dot"></span><span>${esc(range)}</span>
       <span class="dot"></span><span>${esc(meta.label || '올린 자료')}</span>
       ${meta.note ? `<span class="biz-meta-note">${esc(meta.note)}</span>` : ''}
+      ${adjCount ? `<span class="biz-meta-note adj">수정·취소 세금계산서 ${adjCount}건 반영 (음수로 차감)</span>` : ''}
     </div>
 
     <div class="biz-kpis">
@@ -678,7 +684,7 @@ function renderBiz() {
     </div>
 
     <details class="biz-detail" id="bizDetailBox"${state.bizOpen ? ' open' : ''}>
-      <summary><span>거래별 카테고리</span><b id="bizDetailCount">${book.rows.length}건</b><em>드롭다운을 바꾸면 집계가 바로 다시 계산됩니다</em></summary>
+      <summary><span>거래별 카테고리</span><b id="bizDetailCount">${book.rows.length}건</b><em>드롭다운을 바꾸면 집계가 바로 다시 계산됩니다${adjCount ? ` · 수정·차감 ${adjCount}건은 음수로 더해집니다` : ''}</em></summary>
       <div class="bd-list" id="bizDetail">${detail}</div>
     </details>`;
 
@@ -874,9 +880,16 @@ function parseBizGrid(grid, mode, forcedKind, nameHint) {
     if (/^(합계|총계|소계|계)$/.test(p) || /^(합계|총계|소계|계)$/.test(item)) continue;
     if (/^총\s*[\d,]+\s*건$/.test(p) || /^총\s*[\d,]+\s*건$/.test(item)) continue;
 
-    let supply = idx.supply >= 0 ? Math.abs(amount(cells[idx.supply])) : 0;
-    let vat = idx.vat >= 0 ? Math.abs(amount(cells[idx.vat])) : null;
-    let total = idx.total >= 0 ? Math.abs(amount(cells[idx.total])) : null;
+    /* 수정·취소 세금계산서는 금액이 음수로 내려온다.
+     * 부호를 지우면 매출·매입이 부풀려지므로, 값은 절댓값으로 계산하되
+     * 한 행의 부호(음수)는 공급가액·세액에 그대로 되살려 집계에서 차감되게 한다. */
+    const rawSupply = idx.supply >= 0 ? amount(cells[idx.supply]) : 0;
+    const rawVat = idx.vat >= 0 ? amount(cells[idx.vat]) : null;
+    const rawTotal = idx.total >= 0 ? amount(cells[idx.total]) : null;
+    const negRow = rawSupply < 0 || (rawVat != null && rawVat < 0) || (rawTotal != null && rawTotal < 0);
+    let supply = Math.abs(rawSupply);
+    let vat = rawVat == null ? null : Math.abs(rawVat);
+    let total = rawTotal == null ? null : Math.abs(rawTotal);
     if (!supply && total == null) continue;
     if (supply && (vat == null || vat === 0) && total != null && total > supply) vat = total - supply;
     if (supply && vat == null) vat = Math.round(supply * 0.1);
@@ -886,6 +899,7 @@ function parseBizGrid(grid, mode, forcedKind, nameHint) {
       supply = Math.max(0, total - vat);
     }
     if (!supply && !total) continue;
+    if (negRow) { supply = -supply; vat = -vat; }
 
     let kind = docKind || 'purchase';
     if (idx.kind >= 0) {
@@ -899,7 +913,7 @@ function parseBizGrid(grid, mode, forcedKind, nameHint) {
     rows.push({
       id: `b_${mode}_${Date.now()}_${rows.length}`,
       d: d, kind: kind, src: '올린 자료', p: p || item, i: item,
-      supply: Math.round(supply), vat: Math.round(vat), cat: cat
+      supply: Math.round(supply), vat: Math.round(vat), cat: cat, adj: negRow
     });
   }
   if (!rows.length) return { error: '읽을 수 있는 거래 행이 없습니다' + (idx.supply < 0 && idx.total < 0 ? ' · 공급가액 열 확인' : '') };
@@ -1273,14 +1287,22 @@ function parseBizAny(loaded, mode, forcedKind, nameHint) {
   return { error: errs.length ? errs[0] : '시트에서 표를 찾지 못했습니다' };
 }
 
+/* 금액 문자열 → 숫자. 부호를 살린다(수정·취소 세금계산서의 음수 금액).
+ *   -800,006 / −800,006(유니코드 마이너스) / 800,006- (회계 표기) / (800,006) / △800,006 ▲80,000 : 모두 음수
+ * 02 통장·카드처럼 방향(출금/입금)을 따로 보는 곳은 이 결과에 Math.abs를 씌워 쓴다. */
 function amount(v) {
-  let s = String(v == null ? '' : v).replace(/[₩원,\s]/g, '');
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  let s = String(v == null ? '' : v).trim();
   if (!s) return 0;
   let neg = false;
-  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
-  const n = Number(s.replace(/[^0-9.\-]/g, ''));
+  if (/\(.*\)/.test(s)) { neg = true; s = s.replace(/[()]/g, ''); }
+  if (/[△▲]/.test(s)) { neg = true; s = s.replace(/[△▲]/g, ''); }
+  s = s.replace(/[₩원,\s]/g, '').replace(/[−–—﹣－]/g, '-');
+  const dashes = (s.match(/-/g) || []).length;
+  if (dashes) { if (dashes % 2) neg = !neg; s = s.replace(/-/g, ''); }
+  const n = Number(s.replace(/[^0-9.]/g, ''));
   if (!isFinite(n)) return 0;
-  return neg ? -Math.abs(n) : n;
+  return neg ? -n : n;
 }
 function normalizeTs(v) {
   const s = String(v == null ? '' : v).trim().replace(/^"|"$/g, '');
