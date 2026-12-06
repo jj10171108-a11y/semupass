@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trimvu 개인정보처리방침 · Privacy Policy</title>
+<meta name="description" content="Trimvu(com.solastudio.trimvu)는 100% 온디바이스로 동작하며 사진과 동영상을 외부로 보내지 않습니다.">
+<style>
+  :root {
+    --paper: #f7f3ec;
+    --paper-2: #fffbf2;
+    --ink: #181b18;
+    --ink-2: #5d574c;
+    --line: #ded6c7;
+    --pine: #2d5a43;
+    --amber: #e4a34c;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic",
+      "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+    line-height: 1.75;
+    font-size: 16px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 56px 24px 96px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 28px; margin-bottom: 8px; }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand strong { font-size: 26px; letter-spacing: -0.02em; color: var(--pine); }
+  .brand span { font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+  .rule { width: 54px; height: 3px; background: var(--amber); margin: 22px 0 18px; }
+  h1 { font-size: 30px; line-height: 1.3; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .meta { color: var(--ink-2); font-size: 14px; margin: 0; }
+  .lang { margin: 26px 0 8px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); }
+  h2 { font-size: 19px; margin: 34px 0 10px; letter-spacing: -0.01em; }
+  p, li { color: var(--ink); }
+  ul { padding-left: 20px; margin: 8px 0; }
+  li { margin: 6px 0; }
+  .card {
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 22px;
+    margin: 22px 0;
+  }
+  .card p { margin: 8px 0; }
+  .key { color: var(--pine); font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 8px; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; width: 44%; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+  a { color: var(--pine); }
+  footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 14px; }
+  .divider { margin: 64px 0 0; border: 0; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="brand"><strong>Trimvu</strong><span>Privacy Policy</span></div>
+  <div class="rule"></div>
+  <h1>개인정보처리방침</h1>
+  <p class="meta">앱 이름 Trimvu(트림뷰) · 패키지 <code>com.solastudio.trimvu</code> · 시행일 2026년 12월 6일</p>
+</header>
+
+<div class="card">
+  <p><strong>한 줄 요약</strong></p>
+  <p>Trimvu는 사진과 동영상을 <span class="key">기기 안에서만</span> 읽고 정리합니다.
+  계정도, 서버도, 분석 도구도 없으며, 어떤 사진·동영상·개인정보도 외부로 수집·전송·저장하지 않습니다.</p>
+</div>
+
+<h2>1. 수집하지 않는 정보</h2>
+<p>Trimvu는 다음 정보를 수집하거나 외부로 보내지 않습니다.</p>
+<ul>
+  <li>사진, 동영상, 파일명, 촬영 일시, 위치 정보(EXIF) 등 사용자의 미디어 파일과 그 메타데이터</li>
+  <li>이름, 전화번호, 이메일, 주소, 연락처 등 계정·신원 정보 (앱은 회원가입이 없습니다)</li>
+  <li>광고 식별자, 기기 식별자, 통신 기록, 앱 사용 기록, 위치, 크래시 로그</li>
+</ul>
+
+<h2>2. 기기 안에서만 이루어지는 처리</h2>
+<p>아래 처리는 모두 사용자의 기기(휴대폰) 안에서 실행되며, 결과물도 기기 밖으로 나가지 않습니다.</p>
+<table>
+  <tr><th>사진·동영상 목록 읽기</th><td>정리 화면과 탐색 화면에 보여줄 썸네일·용량·촬영일을 기기 갤러리(MediaStore)에서 읽습니다.</td></tr>
+  <tr><th>압축</th><td>선택한 사진을 기기 안에서 다시 인코딩하고, 결과 사본을 갤러리의 <code>Trimvu</code> 앨범에 저장합니다.</td></tr>
+  <tr><th>비슷한 사진 찾기</th><td>연사·유사 사진을 묶기 위해 사진의 작은 지문(dHash)을 기기 안에서 계산합니다. 지문은 저장되거나 전송되지 않습니다.</td></tr>
+  <tr><th>대기함</th><td>삭제 예정 목록(대기함)은 기기 안의 앱 저장 공간(AsyncStorage)에만 기록됩니다.</td></tr>
+  <tr><th>삭제</th><td>삭제는 안드로이드 시스템 확인 창을 거쳐 사용자가 승인한 항목에만 적용됩니다.</td></tr>
+</table>
+
+<h2>3. 접근 권한과 사용 목적</h2>
+<p>Trimvu는 사진 정리 기능을 수행하기 위해 아래 권한만 요청합니다. 모두 거부할 수 있으며, 거부하면 해당 기능을 쓸 수 없습니다.</p>
+<table>
+  <tr><th>사진 및 동영상 접근<br>(<code>READ_MEDIA_IMAGES</code>, <code>READ_MEDIA_VIDEO</code>)</th>
+      <td>기기 갤러리의 사진·동영상을 불러와 보여주고, 용량을 계산하고, 압축·정리 대상으로 선택하기 위해 사용합니다.</td></tr>
+  <tr><th>일부 사진·동영상만 접근<br>(<code>READ_MEDIA_VISUAL_USER_SELECTED</code>)</th>
+      <td>안드로이드 14 이상에서 사용자가 고른 사진만 앱에 보여 주는 "일부 허용" 모드를 지원하기 위해 사용합니다.</td></tr>
+  <tr><th>저장 공간 읽기(Android 12 이하)</th>
+      <td>구형 안드로이드에서 갤러리의 사진·동영상을 읽기 위해 사용합니다.</td></tr>
+  <tr><th>압축본 저장</th>
+      <td>압축한 사본을 갤러리의 <code>Trimvu</code> 앨범에 저장하기 위해 사용합니다. 저장하지 않으면 압축 기능이 동작하지 않습니다.</td></tr>
+</table>
+<p>연락처, 문자, 통화 기록, 마이크, 카메라, 위치 권한은 요청하지 않습니다.</p>
+
+<h2>4. 네트워크 통신·광고·분석</h2>
+<p>Trimvu는 사진을 처리하기 위해 인터넷에 연결하지 않습니다. 광고, 분석(애널리틱스), 크래시 수집, 제3자 SDK를 사용하지 않으며, 앱 안에 외부 서버로 데이터를 보내는 기능이 없습니다.</p>
+
+<h2>5. 보관 기간과 삭제</h2>
+<ul>
+  <li>대기함 목록과 언어 설정 같은 앱 데이터는 기기 안에만 저장되며, 앱을 삭제하면 함께 삭제됩니다.</li>
+  <li>사진·동영상 원본은 사용자의 갤러리에 그대로 남아 있으며, 앱이 임의로 삭제하지 않습니다.</li>
+  <li>압축본은 갤러리의 <code>Trimvu</code> 앨범에 저장되며, 사용자가 직접 삭제할 수 있습니다.</li>
+  <li>운영자는 사용자의 기기에 저장된 어떤 데이터도 보관하거나 열람하지 않습니다.</li>
+</ul>
+
+<h2>6. 제3자 제공 및 처리 위탁</h2>
+<p>수집하는 개인정보가 없으므로 제3자에게 제공하거나 처리를 위탁하는 정보도 없습니다. 국외 이전도 발생하지 않습니다.</p>
+
+<h2>7. 아동의 개인정보</h2>
+<p>Trimvu는 만 14세 미만 아동을 주 대상으로 하지 않으며, 아동을 포함한 어떤 사용자의 개인정보도 수집하지 않습니다.</p>
+
+<h2>8. 방침의 변경</h2>
+<p>앱 기능이나 관련 법령이 바뀌어 이 방침을 고칠 때에는 이 페이지를 통해 시행일과 함께 알립니다. 중요한 변경이 있으면 앱 업데이트 안내에도 함께 표시합니다.</p>
+
+<h2>9. 문의</h2>
+<p>개인정보 처리에 관한 문의는 아래로 연락해 주세요.</p>
+<ul>
+  <li>개발자: SOLA Studio (Trimvu)</li>
+  <li>이메일: <a href="mailto:jj10171108@gmail.com">jj10171108@gmail.com</a></li>
+</ul>
+
+<hr class="divider">
+
+<div class="lang">English</div>
+<h1>Privacy Policy</h1>
+<p class="meta">App Trimvu · Package <code>com.solastudio.trimvu</code> · Effective December 6, 2026</p>
+
+<div class="card">
+  <p><strong>In one line</strong></p>
+  <p>Trimvu reads and organizes your photos and videos <span class="key">only on your device</span>.
+  There is no account, no server and no analytics, and no photo, video or personal data is collected,
+  transmitted or stored outside your phone.</p>
+</div>
+
+<h2>1. What we do not collect</h2>
+<ul>
+  <li>Your media files or their metadata (file names, capture dates, EXIF location)</li>
+  <li>Account or identity information such as name, phone number, email, address or contacts — the app has no sign-up</li>
+  <li>Advertising IDs, device identifiers, traffic data, app usage logs, location or crash logs</li>
+</ul>
+
+<h2>2. Processing that happens on your device</h2>
+<table>
+  <tr><th>Reading the library</th><td>Thumbnails, sizes and capture dates shown in Browse and Clean are read from your device's gallery (MediaStore).</td></tr>
+  <tr><th>Compression</th><td>Selected photos are re-encoded on the device and the smaller copy is saved to the <code>Trimvu</code> album in your gallery.</td></tr>
+  <tr><th>Look-alike detection</th><td>A small perceptual hash (dHash) is computed on the device to group bursts and similar shots. The hash is never stored or sent.</td></tr>
+  <tr><th>Tray</th><td>The list of photos waiting to be deleted is kept only in the app's local storage (AsyncStorage).</td></tr>
+  <tr><th>Deletion</th><td>Deletion goes through the Android system confirmation dialog and applies only to the items you approve.</td></tr>
+</table>
+
+<h2>3. Permissions and why they are needed</h2>
+<table>
+  <tr><th>Photos and videos<br>(<code>READ_MEDIA_IMAGES</code>, <code>READ_MEDIA_VIDEO</code>)</th>
+      <td>To load and show photos and videos from your gallery, measure their size, and select them for compression or cleanup.</td></tr>
+  <tr><th>Selected photos only<br>(<code>READ_MEDIA_VISUAL_USER_SELECTED</code>)</th>
+      <td>To support Android 14's "Allow selected" mode, where only the photos you pick are visible to the app.</td></tr>
+  <tr><th>Storage read (Android 12 and lower)</th>
+      <td>To read gallery photos and videos on older Android versions.</td></tr>
+  <tr><th>Saving the smaller copy</th>
+      <td>To save compressed copies into the <code>Trimvu</code> album. Without it, compression cannot work.</td></tr>
+</table>
+<p>The app does not request contacts, SMS, call logs, microphone, camera or location access.</p>
+
+<h2>4. Network, ads and analytics</h2>
+<p>Trimvu does not connect to the internet to process your photos. It contains no advertising, analytics,
+crash reporting or third-party SDKs, and nothing in the app sends data to an external server.</p>
+
+<h2>5. Retention and deletion</h2>
+<ul>
+  <li>App data such as the tray list and the language setting lives only on your device and is removed when you uninstall the app.</li>
+  <li>Original photos and videos stay in your gallery; the app never deletes them on its own.</li>
+  <li>Compressed copies live in the <code>Trimvu</code> album and can be deleted by you at any time.</li>
+  <li>We do not keep or have access to any data stored on your device.</li>
+</ul>
+
+<h2>6. Sharing and third parties</h2>
+<p>Because no personal data is collected, none is shared with or processed by third parties, and no
+cross-border transfer takes place.</p>
+
+<h2>7. Children's privacy</h2>
+<p>Trimvu is not directed at children under 14 and collects no personal information from any user, children included.</p>
+
+<h2>8. Changes to this policy</h2>
+<p>If the app's features or applicable law change this policy, the update is published on this page with a new
+effective date, and significant changes are also noted in the app's update description.</p>
+
+<h2>9. Contact</h2>
+<ul>
+  <li>Developer: SOLA Studio (Trimvu)</li>
+  <li>Email: <a href="mailto:jj10171108@gmail.com">jj10171108@gmail.com</a></li>
+</ul>
+
+<footer>
+  Trimvu · <code>com.solastudio.trimvu</code> · 이 방침은 한국어와 영어로 제공됩니다. 두 문서의 해석이 다를 때에는 한국어본을 따릅니다.<br>
+  This policy is provided in Korean and English. If the two versions differ, the Korean version prevails.
+</footer>
+</div>
+</body>
+</html>
