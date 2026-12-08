@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>가림(GARIM) 개인정보처리방침 · Privacy Policy</title>
+<meta name="description" content="가림(GARIM)은 신분증·통장사본을 기기 안에서만 처리합니다. 로그인·서버 전송·광고·분석이 없고, 앱에 인터넷 권한을 선언하지 않았습니다.">
+<meta name="color-scheme" content="light">
+<style>
+  :root {
+    --paper: #f7f4ef;
+    --paper-2: #fffdf8;
+    --ink: #10161c;
+    --ink-2: #5c6670;
+    --line: #ddd9d0;
+    --teal: #0f766e;
+    --teal-2: #2dd4bf;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic",
+      "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+    line-height: 1.78;
+    font-size: 16px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 56px 24px 96px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 26px; }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand strong { font-size: 26px; letter-spacing: -0.02em; color: var(--teal); }
+  .brand span { font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+  .rule { width: 54px; height: 3px; background: var(--teal); margin: 20px 0 16px; }
+  h1 { font-size: 29px; line-height: 1.32; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .meta { color: var(--ink-2); font-size: 14px; margin: 0; }
+  h2 { font-size: 19px; margin: 34px 0 10px; letter-spacing: -0.01em; }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  ul { padding-left: 20px; margin: 8px 0; }
+  li { margin: 6px 0; }
+  .card {
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 22px;
+    margin: 22px 0;
+  }
+  .card p { margin: 8px 0; }
+  .key { color: var(--teal); font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 8px; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; width: 34%; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+  a { color: var(--teal); }
+  footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 14px; }
+  .divider { margin: 64px 0 0; border: 0; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="brand"><strong>가림</strong><span>GARIM · Privacy Policy</span></div>
+  <div class="rule"></div>
+  <h1>개인정보처리방침</h1>
+  <p class="meta">앱 이름 가림(GARIM) · 패키지 <code>com.garim.safesubmit</code> · 시행일 2026년 12월 8일</p>
+</header>
+
+<div class="card">
+  <p><strong>한 줄 요약</strong></p>
+  <p>가림은 신분증·통장사본 같은 서류 사진을 <span class="key">기기 안에서만</span> 읽고 다듬습니다.
+  계정도, 서버도, 광고·분석 도구도 없습니다. 앱은 <span class="key">인터넷 권한을 아예 선언하지 않았으므로</span>
+  사진이 밖으로 나갈 통로가 없습니다.</p>
+</div>
+
+<h2>1. 수집하지 않는 정보</h2>
+<p>가림은 다음 정보를 수집하거나 외부로 보내지 않습니다.</p>
+<ul>
+  <li>사진·PDF·파일 이름, 촬영 일시, GPS 위치 등 사용자의 파일과 그 메타데이터</li>
+  <li>이름, 전화번호, 이메일, 주소, 연락처 등 신원 정보 (앱에 회원가입이 없습니다)</li>
+  <li>앱 사용 기록, 기기 식별자, 광고 ID, 접속 로그</li>
+</ul>
+
+<h2>2. 기기 안에서 일어나는 일</h2>
+<table>
+  <tr><th>글자 읽기(자동 감지)</th><td>ML Kit 온디바이스 한글/영문 OCR이 기기 안에서 글자를 읽습니다. 모델은 앱에 내장되어 있어 최초 실행 시에도 내려받지 않습니다.</td></tr>
+  <tr><th>가림·펴기·워터마크</th><td>모든 이미지 연산은 기기의 메모리에서만 이루어집니다.</td></tr>
+  <tr><th>용량 맞춤</th><td>목표 용량에 맞춰 실제 인코딩을 반복하며 기기 안에서 계산합니다.</td></tr>
+  <tr><th>EXIF 제거</th><td>결과물은 그림을 다시 인코딩해 만들기 때문에 GPS·기기 정보·촬영 시각이 애초에 기록되지 않습니다.</td></tr>
+</table>
+
+<h2>3. 기기에 남는 것</h2>
+<ul>
+  <li><strong>편집용 사본</strong> — 앱 전용 저장소(<code>files/pages</code>). 앱을 삭제하면 함께 사라집니다.</li>
+  <li><strong>제출 이력</strong> — 제출 일시·제출처·문서 요약·가림 수·용량. 역시 앱 안에만 저장되며, 화면에서 항목별 또는 전체 삭제가 가능합니다.</li>
+  <li><strong>자주 쓰는 제출처</strong> — 앱 설정에 최대 12개.</li>
+  <li><strong>저장한 결과물</strong> — 기기의 다운로드/가림 폴더. 사용자가 직접 지울 수 있습니다.</li>
+  <li><strong>공유용 임시 파일</strong> — 캐시 폴더에 만들고 24시간 뒤 정리합니다.</li>
+</ul>
+<p>원본 사진과 PDF는 <strong>읽기만</strong> 하며 수정하거나 삭제하지 않습니다.</p>
+
+<h2>4. 권한</h2>
+<table>
+  <tr><th>인터넷</th><td>선언하지 않음. 라이브러리가 요구하는 권한도 빌드 단계에서 제거합니다.</td></tr>
+  <tr><th>카메라</th><td>요구하지 않음. 촬영은 시스템 카메라 앱에 부탁하고 결과만 받습니다.</td></tr>
+  <tr><th>사진·PDF 선택</th><td>시스템 파일 선택기(사진 선택기·문서 선택)를 사용하므로 저장소 전체를 읽지 않습니다.</td></tr>
+  <tr><th>저장</th><td>Android 10 이상은 MediaStore로 권한 없이 다운로드 폴더에 저장하고, Android 8~9에서만 저장 권한을 요청합니다.</td></tr>
+</table>
+
+<h2>5. 제3자 제공·위탁</h2>
+<p>가림은 개인정보를 제3자에게 제공하거나 처리를 위탁하지 않습니다. 광고·분석·결제 SDK를 넣지 않았습니다(앱 내 결제 없음).</p>
+
+<h2>6. 자동 감지의 한계</h2>
+<p>민감정보 자동 감지는 OCR 결과를 기기 안에서 정규식으로 분석하는 보조 수단입니다. 글자가 흐리거나 기울면 놓칠 수 있으므로
+저장 전 미리보기에서 반드시 눈으로 확인해 주세요. 워터마크와 가림은 도용 억제 수단이며 위·변조 방지를 보증하지 않습니다.</p>
+
+<h2>7. 아동</h2>
+<p>가림은 만 14세 미만 아동을 대상으로 하지 않으며, 아동의 개인정보를 알면서 수집하지 않습니다.</p>
+
+<h2>8. PC 동반자(선택)</h2>
+<p>PC 동반자는 <code>index.html</code> 파일 하나로 동작하는 오프라인 웹앱입니다. 설치·로그인·서버 통신이 없고,
+파일을 열어 작업한 결과만 사용자의 PC에 저장합니다. 폰에서 발급하는 패스 코드는 사용자가 직접 입력하며 네트워크로 전송되지 않습니다.</p>
+
+<h2>9. 방침 변경</h2>
+<p>내용이 바뀌면 이 페이지에 새 시행일과 함께 게시합니다. 수집 항목이 생기는 변경은 하지 않는 것이 이 앱의 원칙입니다.</p>
+
+<h2>10. 문의</h2>
+<p>개인정보 처리에 관한 문의: <a href="mailto:jj10171108@gmail.com">jj10171108@gmail.com</a></p>
+
+<hr class="divider">
+
+<h1 style="margin-top:48px">Privacy Policy (English)</h1>
+<p class="meta">GARIM · package <code>com.garim.safesubmit</code> · effective December 8, 2026</p>
+
+<div class="card">
+  <p><strong>Summary.</strong> GARIM edits your document photos <span class="key">entirely on your device</span>.
+  The app declares no INTERNET permission, has no account, no server, no ads and no analytics.</p>
+</div>
+
+<h2>1. What we do not collect</h2>
+<ul>
+  <li>Your images, PDFs, file names, capture time, GPS or any other metadata</li>
+  <li>Your name, phone number, email, address or contacts — there is no sign-up</li>
+  <li>Usage logs, device identifiers, advertising ID</li>
+</ul>
+
+<h2>2. What happens on the device</h2>
+<p>Text recognition uses ML Kit's on-device Korean/English OCR with the model bundled in the app.
+Straightening, masking, watermarking and size fitting are pure on-device bitmap operations.
+Exported files are re-encoded, so EXIF (GPS, device, capture time) is never written.</p>
+
+<h2>3. What stays on the device</h2>
+<p>Working copies live in the app's private storage, submission history and place presets in app data,
+and results in your Downloads folder. Deleting the app removes its private data. Your originals are only read, never modified.</p>
+
+<h2>4. Permissions</h2>
+<p>No INTERNET permission. No CAMERA permission (capture is delegated to the system camera app).
+Pickers are used for photos and PDFs. On Android 10+ results are saved through MediaStore without any permission.</p>
+
+<h2>5. Third parties</h2>
+<p>No data is shared or sold. No advertising, analytics or billing SDK is included.</p>
+
+<h2>6. Limits of automatic detection</h2>
+<p>Automatic detection is an assistive tool and may miss blurred or tilted text. Always review the preview before saving.
+Watermarks and masking deter misuse; they do not guarantee tamper-proofing.</p>
+
+<h2>7. Children</h2>
+<p>GARIM is not directed to children under 14 and does not knowingly collect their data.</p>
+
+<h2>8. Contact</h2>
+<p><a href="mailto:jj10171108@gmail.com">jj10171108@gmail.com</a></p>
+
+<footer>
+  가림(GARIM) · <code>com.garim.safesubmit</code> · 문의 <a href="mailto:jj10171108@gmail.com">jj10171108@gmail.com</a>
+</footer>
+
+</div>
+</body>
+</html>
